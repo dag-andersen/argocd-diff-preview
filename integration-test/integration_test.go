@@ -84,6 +84,25 @@ type RunDirs struct {
 
 // testCases defines all integration test cases matching the Makefile
 var testCases = []TestCase{
+	{
+		Name:                       "generated-refactor/target-1",
+		BaseBranch:                 "integration-test/generated-refactor/base",
+		TargetBranch:               "integration-test/generated-refactor/target",
+		Suffix:                     "-1",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "true",
+	},
+	{
+		Name:                       "generated-refactor/target-2",
+		BaseBranch:                 "integration-test/generated-refactor/base",
+		TargetBranch:               "integration-test/generated-refactor/target",
+		Suffix:                     "-2",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		FilesChanged:               "appset.yaml,manifests/alpha/configmap.yaml",
+		WatchIfNoWatchPatternFound: "true",
+	},
 	// Repo-server mode streams the fixture files directly, so this case can
 	// reproduce the manifest-only change without publishing data branches.
 	{

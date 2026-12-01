@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: generated-refactor
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - list:
+        elements:
+          - name: alpha
+          - name: beta
+  template:
+    metadata:
+      name: 'generated-refactor-{{ .name }}'
+      annotations:
+        argocd.argoproj.io/manifest-generate-paths: '/manifests/{{ .name }}'
+    spec:
+      project: default
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: default
+      source:
+        repoURL: https://github.com/dag-andersen/argocd-diff-preview.git
+        targetRevision: HEAD
+        path: 'manifests/{{ .name }}'
