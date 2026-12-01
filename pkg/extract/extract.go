@@ -293,6 +293,7 @@ func getResourcesFromApp(
 		if err == nil && len(manifestsContent) > 0 {
 			log.Debug().Str("loop", strconv.Itoa(loopCount)).Str("App", app.GetLongName()).Msgf("Successfully extracted %d manifests from application", len(manifestsContent))
 			extractedApp := CreateExtractedApp(uniqueIdBeforeModifications, app.Name, app.FileName, manifestsContent, app.Branch)
+			extractedApp.Metadata = app.Metadata
 			return extractedApp, k8sName, nil
 		}
 
@@ -330,6 +331,7 @@ func getResourcesFromApp(
 		if err == nil {
 			log.Warn().Str("App", app.GetLongName()).Msg("⚠️ No manifests found for application")
 			extractedApp := CreateExtractedApp(uniqueIdBeforeModifications, app.Name, app.FileName, manifestsContent, app.Branch)
+			extractedApp.Metadata = app.Metadata
 			return extractedApp, k8sName, nil
 		}
 

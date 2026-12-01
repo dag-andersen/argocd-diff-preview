@@ -90,6 +90,7 @@ func run(cfg *Config) error {
 		FilesChanged:               filesChanged,
 		IgnoreInvalidWatchPattern:  cfg.IgnoreInvalidWatchPattern,
 		WatchIfNoWatchPatternFound: cfg.WatchIfNoWatchPatternFound,
+		CaptureMetadata:            cfg.OutputAppMetadata,
 	}
 
 	// Get applications for both branches
@@ -150,7 +151,7 @@ func run(cfg *Config) error {
 			return err
 		}
 
-		return nil
+		return writeApplicationMetadata(cfg, baseBranch, targetBranch, baseApps, targetApps, nil, nil)
 	}
 
 	var clusterCreationDuration time.Duration
@@ -279,7 +280,7 @@ func run(cfg *Config) error {
 			return err
 		}
 
-		return nil
+		return writeApplicationMetadata(cfg, baseBranch, targetBranch, baseApps, targetApps, nil, nil)
 	}
 
 	// enure unique ids
@@ -411,6 +412,9 @@ func run(cfg *Config) error {
 	)
 	if err != nil {
 		log.Error().Msg("❌ Failed to generate diff")
+		return err
+	}
+	if err := writeApplicationMetadata(cfg, baseBranch, targetBranch, baseApps, targetApps, baseManifests, targetManifests); err != nil {
 		return err
 	}
 

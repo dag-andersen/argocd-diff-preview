@@ -374,8 +374,10 @@ func RenderApplicationsFromBothBranchesWithAppOfApps(
 			}
 
 			renderedApps.Add(1)
+			extractedApp := extract.CreateExtractedApp(item.app.Id, item.app.Name, item.app.FileName, manifests, item.app.Branch)
+			extractedApp.Metadata = item.app.Metadata
 			results <- renderResult{
-				extracted: extract.CreateExtractedApp(item.app.Id, item.app.Name, item.app.FileName, manifests, item.app.Branch),
+				extracted: extractedApp,
 				childApps: childApps,
 				depth:     item.depth,
 			}
@@ -420,9 +422,13 @@ func buildChildApplication(
 	branch *git.Branch,
 	repoSelector repository.Selector,
 	redirectRevisions []string,
+	captureMetadata bool,
 ) (*argoapplication.ArgoResource, error) {
 	name := m.GetName()
 	resource := argoapplication.NewArgoResource(m.DeepCopy(), argoapplication.Application, name, name, fileName, branchType)
+	if captureMetadata {
+		resource.CaptureMetadata(nil, nil)
+	}
 	return argoapplication.PatchApplication(argocdNamespace, *resource, branch, repoSelector, redirectRevisions)
 }
 
@@ -487,7 +493,7 @@ func renderAppWithChildDiscovery(
 			fileName := fmt.Sprintf("parent: %s", app.Name)
 			// Deep copy so PatchApplication mutates the copy, leaving m in
 			// allManifests (the diff) untouched.
-			child, err := buildChildApplication(argocdNamespace, m, fileName, app.Branch, branchByType[app.Branch], *repoSelector, redirectRevisions)
+			child, err := buildChildApplication(argocdNamespace, m, fileName, app.Branch, branchByType[app.Branch], *repoSelector, redirectRevisions, app.Metadata != nil)
 			if err != nil {
 				log.Warn().Err(err).
 					Str("parentApp", app.Name).
@@ -516,6 +522,9 @@ func renderAppWithChildDiscovery(
 			// Deep copy so PatchApplication mutates the copy, leaving m in
 			// allManifests (the diff) untouched.
 			appSetResource := argoapplication.NewArgoResource(m.DeepCopy(), argoapplication.ApplicationSet, appSetName, appSetName, app.FileName, app.Branch)
+			if app.Metadata != nil {
+				appSetResource.CaptureMetadata(nil, nil)
+			}
 			patchedAppSet, err := argoapplication.PatchApplication(argocdNamespace, *appSetResource, branch, *repoSelector, redirectRevisions)
 			if err != nil {
 				log.Warn().Err(err).
@@ -525,7 +534,11 @@ func renderAppWithChildDiscovery(
 				continue
 			}
 
-			generatedManifests, err := argocd.AppsetGenerateWithRetry(patchedAppSet.Yaml, appSetTempFolder, 5)
+			generationManifest, err := patchedAppSet.GenerationManifest()
+			if err != nil {
+				return nil, nil, err
+			}
+			generatedManifests, err := argocd.AppsetGenerateWithRetry(generationManifest, appSetTempFolder, 5)
 			if err != nil {
 				log.Warn().Err(err).
 					Str("parentApp", app.Name).
@@ -548,7 +561,9 @@ func renderAppWithChildDiscovery(
 					log.Warn().Str("appSet", appSetName).Msg("⚠️ ApplicationSet-generated Application has no name; skipping")
 					continue
 				}
-				child, err := buildChildApplication(argocdNamespace, genDoc, breadcrumb, app.Branch, branch, *repoSelector, redirectRevisions)
+				resource := argoapplication.NewArgoResource(genDoc.DeepCopy(), argoapplication.Application, name, name, breadcrumb, app.Branch)
+				resource.CaptureGeneratedMetadata(patchedAppSet)
+				child, err := argoapplication.PatchApplication(argocdNamespace, *resource, branch, *repoSelector, redirectRevisions)
 				if err != nil {
 					log.Warn().Err(err).
 						Str("parentApp", app.Name).

@@ -38,6 +38,7 @@ type ApplicationSelectionOptions struct {
 	FilesChanged               []string
 	IgnoreInvalidWatchPattern  bool
 	WatchIfNoWatchPatternFound bool
+	CaptureMetadata            bool
 }
 
 const maxFilesChangedDisplay = 20
