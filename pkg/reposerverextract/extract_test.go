@@ -1045,6 +1045,126 @@ spec:
 	assertDefaultProjectFields(t, req)
 }
 
+// A PR repo source whose targetRevision was not redirected (it is not in
+// --redirect-target-revisions, e.g. an app pinned to a commit) must render at
+// that revision, not from the local checkout of the branch under test.
+func TestBuildManifestRequest_SameRepoSource_NotRedirected_UsesRemoteRPC(t *testing.T) {
+	prRepo := "https://github.com/org/repo.git"
+	branchFolder := makeBranchFolder(t, "apps/my-app")
+
+	app := makeApp(t, `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: my-app
+spec:
+  destination:
+    namespace: production
+  source:
+    repoURL: https://github.com/org/repo.git
+    path: apps/my-app
+    targetRevision: 1678bdd5aa2c433ec042cffcf498f1c3646b21ae
+`)
+
+	contentSources, refSources, hasMultipleSources, err := splitSources(app)
+	require.NoError(t, err)
+
+	req, streamDir, cleanup, err := buildManifestRequestForSource(app, contentSources[0], refSources, hasMultipleSources, branchFolder, nil, manifestRequestRenderContext{
+		repoSelector: testRepoSelector(t, prRepo),
+		branch:       "my-feature-branch",
+	})
+	require.NoError(t, err)
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	assert.Empty(t, streamDir, "a source pinned to another revision must not be streamed from the local branch folder")
+	assert.Equal(t, "1678bdd5aa2c433ec042cffcf498f1c3646b21ae", req.Revision)
+	assert.Equal(t, "apps/my-app", req.ApplicationSource.Path)
+	assertDefaultProjectFields(t, req)
+}
+
+func TestBuildManifestRequest_SameRepoSource_Redirected_StreamsLocally(t *testing.T) {
+	prRepo := "https://github.com/org/repo.git"
+	branchFolder := makeBranchFolder(t, "apps/my-app")
+
+	app := makeApp(t, `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: my-app
+spec:
+  destination:
+    namespace: production
+  source:
+    repoURL: https://github.com/org/repo.git
+    path: apps/my-app
+    targetRevision: my-feature-branch
+`)
+
+	contentSources, refSources, hasMultipleSources, err := splitSources(app)
+	require.NoError(t, err)
+
+	_, streamDir, cleanup, err := buildManifestRequestForSource(app, contentSources[0], refSources, hasMultipleSources, branchFolder, nil, manifestRequestRenderContext{
+		repoSelector: testRepoSelector(t, prRepo),
+		branch:       "my-feature-branch",
+	})
+	require.NoError(t, err)
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	assert.Equal(t, filepath.Join(branchFolder, "apps", "my-app"), streamDir, "a source redirected to the branch under test must stream locally")
+}
+
+// The same applies to a ref source: value files from a pinned revision of the
+// PR repo must come from that revision.
+func TestBuildManifestRequest_SameRepoPrimaryWithNotRedirectedRef_UsesRemoteRPC(t *testing.T) {
+	prRepo := "https://github.com/org/repo.git"
+	branchFolder := makeBranchFolder(t, "charts/my-chart")
+	// The value file exists locally too, so only the revision check keeps it from being streamed.
+	require.NoError(t, os.MkdirAll(filepath.Join(branchFolder, "envs"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(branchFolder, "envs", "prod.yaml"), []byte("key: local\n"), 0o644))
+
+	app := makeApp(t, `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: my-app
+spec:
+  destination:
+    namespace: production
+  sources:
+    - repoURL: https://github.com/org/repo.git
+      path: charts/my-chart
+      targetRevision: my-feature-branch
+      helm:
+        valueFiles:
+          - $values/envs/prod.yaml
+    - repoURL: https://github.com/org/repo.git
+      targetRevision: 1678bdd5aa2c433ec042cffcf498f1c3646b21ae
+      ref: values
+`)
+
+	contentSources, refSources, hasMultipleSources, err := splitSources(app)
+	require.NoError(t, err)
+	require.Len(t, refSources, 1)
+
+	req, streamDir, cleanup, err := buildManifestRequestForSource(app, contentSources[0], refSources, hasMultipleSources, branchFolder, nil, manifestRequestRenderContext{
+		repoSelector: testRepoSelector(t, prRepo),
+		branch:       "my-feature-branch",
+	})
+	require.NoError(t, err)
+	if cleanup != nil {
+		defer cleanup()
+	}
+
+	assert.Empty(t, streamDir, "a ref source pinned to another revision must be fetched by the repo server")
+	refTarget, ok := req.RefSources["$values"]
+	require.True(t, ok)
+	assert.Equal(t, "1678bdd5aa2c433ec042cffcf498f1c3646b21ae", refTarget.TargetRevision)
+}
+
 func TestBuildManifestRequest_SameRepoPrimaryWithExternalRef_UsesRemoteRPC(t *testing.T) {
 	prRepo := "org/helm-charts"
 	branchFolder := makeBranchFolder(t, "charts/my-chart")
