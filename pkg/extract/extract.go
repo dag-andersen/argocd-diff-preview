@@ -340,7 +340,7 @@ func getResourcesFromApp(
 
 		// Check if the error is a known error
 		errMsg := err.Error()
-		if containsAny(errMsg, errorMessages) {
+		if isFatalRenderError(err) {
 			log.Error().Str("App", app.GetLongName()).Msgf("❌ Application failed with error: %s", errMsg)
 			return ExtractedApp{}, k8sName, err
 		} else if containsAny(errMsg, timeoutMessages) {
@@ -539,4 +539,8 @@ func containsAny(s string, substrs []string) bool {
 		}
 	}
 	return false
+}
+
+func isFatalRenderError(err error) bool {
+	return err != nil && containsAny(err.Error(), errorMessages)
 }
