@@ -22,6 +22,11 @@ type ArgoResource struct {
 	Name     string // The name is the original name of the Application
 	FileName string
 	Branch   git.BranchType
+
+	// Keep the original template sources for expansion and the generated
+	// definition for comparison before branch-specific child source patching.
+	originalAppSetTemplate map[string]any
+	generatedDefinition    *unstructured.Unstructured
 }
 
 // NewArgoResource creates a new ArgoResource
