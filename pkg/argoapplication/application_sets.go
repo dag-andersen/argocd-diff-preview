@@ -302,7 +302,11 @@ func generateAppsFromAppSet(
 	failOnDuplicateGeneratedApplications bool,
 ) ([]ArgoResource, error) {
 	retryCount := 5
-	generatedApps, err := argocd.AppsetGenerateWithRetry(appSet.Yaml, tempFolder, retryCount)
+	generationManifest, err := appSet.GenerationManifest()
+	if err != nil {
+		return nil, err
+	}
+	generatedApps, err := argocd.AppsetGenerateWithRetry(generationManifest, tempFolder, retryCount)
 	if err != nil {
 		log.Error().Err(err).Str("branch", branch.Name).Str(appSet.Kind.ShortName(), appSet.GetLongName()).Msg("❌ Failed to generate applications from ApplicationSet")
 		return nil, err
@@ -337,6 +341,7 @@ func generateAppsFromAppSet(
 
 		docCopy := doc.DeepCopy()
 		app := NewArgoResource(docCopy, Application, name, name, appSet.FileName, branch.Type())
+		app.CaptureGeneratedMetadata(&appSet)
 		apps = append(apps, *app)
 	}
 
