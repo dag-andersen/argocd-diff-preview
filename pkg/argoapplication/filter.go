@@ -232,6 +232,16 @@ func (a *ArgoResource) filterByFilesChanged(filesChanged []string, ignoreInvalid
 		return true, "application itself is in the list of files changed"
 	}
 
+	return a.WatchesChangedFiles(filesChanged, ignoreInvalidWatchPattern, watchIfNoWatchPatternFound)
+}
+
+// WatchesChangedFiles checks dependencies without treating an ApplicationSet's
+// changed filename as a dependency of every generated Application.
+func (a *ArgoResource) WatchesChangedFiles(filesChanged []string, ignoreInvalidWatchPattern bool, watchIfNoWatchPatternFound bool) (bool, string) {
+	if len(filesChanged) == 0 {
+		return true, "no changed-file filter"
+	}
+
 	// Get annotations directly from unstructured
 	annotations, found, err := unstructured.NestedStringMap(a.Yaml.Object, "metadata", "annotations")
 	if err != nil || !found || len(annotations) == 0 {
