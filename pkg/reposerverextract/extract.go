@@ -80,9 +80,9 @@ func RenderApplicationsFromBothBranches(
 ) ([]extract.ExtractedApp, []extract.ExtractedApp, time.Duration, error) {
 	startTime := time.Now()
 
-	branchFolderByType := map[git.BranchType]string{
-		git.Base:   baseBranch.FolderName(),
-		git.Target: targetBranch.FolderName(),
+	branchByType := map[git.BranchType]*git.Branch{
+		git.Base:   baseBranch,
+		git.Target: targetBranch,
 	}
 
 	log.Info().Msgf("📌 Final number of Applications planned to be rendered via repo server: [Base: %d], [Target: %d]",
@@ -201,7 +201,7 @@ func RenderApplicationsFromBothBranches(
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(remainingTime())*time.Second)
 			defer cancel()
 
-			manifests, err := renderApp(ctx, repoClient, app, branchFolderByType, clusterScopedResources, creds, &repoSelector, kubeVersion, apiVersions, kustomizeBuildOptions, helmChartPuller{})
+			manifests, err := renderApp(ctx, repoClient, app, branchByType, clusterScopedResources, creds, &repoSelector, kubeVersion, apiVersions, kustomizeBuildOptions, helmChartPuller{})
 			if err != nil {
 				results <- result{err: fmt.Errorf("failed to render app %s: %w", app.GetLongName(), err)}
 				return
@@ -272,7 +272,7 @@ func renderApp(
 	ctx context.Context,
 	repoClient *reposerver.Client,
 	app argoapplication.ArgoResource,
-	branchFolderByType map[git.BranchType]string,
+	branchByType map[git.BranchType]*git.Branch,
 	clusterScopedResources map[schema.GroupKind]bool,
 	creds *RepoCreds,
 	repoSelector *repository.Selector,
@@ -281,10 +281,11 @@ func renderApp(
 	kustomizeBuildOptions string,
 	puller chartPuller,
 ) ([]unstructured.Unstructured, error) {
-	branchFolder, ok := branchFolderByType[app.Branch]
-	if !ok {
+	branch, ok := branchByType[app.Branch]
+	if !ok || branch == nil {
 		return nil, fmt.Errorf("unknown branch type: %s", app.Branch)
 	}
+	branchFolder := branch.FolderName()
 
 	contentSources, refSources, hasMultipleSources, err := splitSources(app)
 	if err != nil {
@@ -303,6 +304,7 @@ func renderApp(
 			creds,
 			manifestRequestRenderContext{
 				repoSelector:          repoSelector,
+				branch:                branch.Name,
 				kubeVersion:           kubeVersion,
 				apiVersions:           apiVersions,
 				kustomizeBuildOptions: kustomizeBuildOptions,
@@ -535,8 +537,12 @@ func splitSources(app argoapplication.ArgoResource) (
 // strings or slices can be accidentally swapped at call sites.
 type manifestRequestRenderContext struct {
 	repoSelector *repository.Selector
-	kubeVersion  string
-	apiVersions  []string
+	// branch is the revision that PR repo sources were redirected to (see
+	// argoapplication.PatchApplication), which is what the local branch folder
+	// holds. Empty skips the revision check.
+	branch      string
+	kubeVersion string
+	apiVersions []string
 	// kustomizeBuildOptions holds the global `kustomize.buildOptions` value
 	// from argocd-cm. Argo CD's API server passes it to the repo server on
 	// every request; the repo server never reads the ConfigMap itself.
@@ -620,12 +626,13 @@ func buildManifestRequestForSource(
 		// repository than the PR repo. Those files are not checked out
 		// locally, so we cannot stream them. Fall back to the remote
 		// GenerateManifest RPC and let the repo server fetch them itself.
-		if !renderContext.repoSelector.Matches(primarySource.RepoURL) {
+		if !renderContext.isLocalSource(primarySource) {
 			log.Debug().
 				Str("App", app.GetLongName()).
 				Str("sourceRepoURL", primarySource.RepoURL).
+				Str("targetRevision", primarySource.TargetRevision).
 				Str("prRepo", renderContext.repoSelector.String()).
-				Msg("Source repoURL does not match PR repo - using remote RPC")
+				Msg("Source is not in the local branch folder (other repo or revision) - using remote RPC")
 			return newManifestRequest(&primarySource), "", nil, nil
 		}
 		streamDir, cleanup, err := buildStreamDirForLocalSource(branchFolder, primarySource)
@@ -674,7 +681,7 @@ func buildManifestRequestForSource(
 	// RPC and populate RefSources so the repo server fetches the ref content
 	// from its own git cache.
 	if primarySource.Chart != "" {
-		if renderContext.puller != nil && !hasExternalRefSource(refSources, renderContext.repoSelector) {
+		if renderContext.puller != nil && !hasExternalRefSource(refSources, renderContext) {
 			if available, reason := localRefSourcesAvailable(branchFolder, primarySource, refSources); !available {
 				log.Warn().
 					Str("App", app.GetLongName()).
@@ -701,7 +708,7 @@ func buildManifestRequestForSource(
 	// The same applies when a ref source lives outside the PR repository. Copying
 	// the local branch folder into .refs would provide the wrong repository
 	// content, especially for ref-only sources whose Path is empty.
-	if !renderContext.repoSelector.Matches(primarySource.RepoURL) || hasExternalRefSource(refSources, renderContext.repoSelector) {
+	if !renderContext.isLocalSource(primarySource) || hasExternalRefSource(refSources, renderContext) {
 		log.Debug().
 			Str("App", app.GetLongName()).
 			Str("sourceRepoURL", primarySource.RepoURL).
@@ -1184,9 +1191,21 @@ func buildRefSourcesMap(refSources []v1alpha1.ApplicationSource, creds *RepoCred
 	return refSourcesMap
 }
 
-func hasExternalRefSource(refSources []v1alpha1.ApplicationSource, repoSelector *repository.Selector) bool {
+// isLocalSource reports whether a source's files are in the local branch
+// folder: it is in the PR repo and points at the branch being rendered. A PR
+// repo source whose targetRevision was not redirected (it is not in
+// --redirect-target-revisions, e.g. an app pinned to a commit) points at a
+// revision the checkout does not hold, so the repo server must fetch it.
+func (c manifestRequestRenderContext) isLocalSource(source v1alpha1.ApplicationSource) bool {
+	if !c.repoSelector.Matches(source.RepoURL) {
+		return false
+	}
+	return c.branch == "" || source.TargetRevision == c.branch
+}
+
+func hasExternalRefSource(refSources []v1alpha1.ApplicationSource, renderContext manifestRequestRenderContext) bool {
 	for _, ref := range refSources {
-		if !repoSelector.Matches(ref.RepoURL) {
+		if !renderContext.isLocalSource(ref) {
 			return true
 		}
 	}
