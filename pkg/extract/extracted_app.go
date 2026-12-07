@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
+	"github.com/dag-andersen/argocd-diff-preview/pkg/argoapplication"
 	"github.com/dag-andersen/argocd-diff-preview/pkg/git"
 	"github.com/dag-andersen/argocd-diff-preview/pkg/resource_filter"
 	"github.com/rs/zerolog/log"
@@ -20,6 +21,7 @@ type ExtractedApp struct {
 	SourcePath string
 	Manifests  []unstructured.Unstructured
 	Branch     git.BranchType
+	Metadata   *argoapplication.ApplicationMetadata
 }
 
 // CreateExtractedApp creates an ExtractedApp from an ArgoResource
