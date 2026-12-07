@@ -260,7 +260,12 @@ func run(cfg *Config) error {
 	}
 
 	// Check for duplicates again
-	baseApps, targetApps = duplicates.RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps)
+	baseApps, targetApps = duplicates.RemoveIdenticalGeneratedApplications(baseApps, targetApps, duplicates.GeneratedApplicationComparison{
+		BaseRevision:     baseBranch.Name,
+		TargetRevision:   targetBranch.Name,
+		RepoSelector:     cfg.RepoSelector,
+		SelectionOptions: appSelectionOptions,
+	})
 
 	// Return if no applications are found
 	foundBaseApps = len(baseApps.SelectedApps) > 0

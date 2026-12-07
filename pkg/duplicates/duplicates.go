@@ -11,11 +11,15 @@ import (
 
 // RemoveIdenticalCopiesBetweenBranches finds and filters out duplicate applications between base and target branches
 func RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps *argoapplication.ArgoSelection) (*argoapplication.ArgoSelection, *argoapplication.ArgoSelection) {
+	return removeIdenticalCopiesBetweenBranches(baseApps, targetApps, nil)
+}
+
+func removeIdenticalCopiesBetweenBranches(baseApps, targetApps *argoapplication.ArgoSelection, generated *GeneratedApplicationComparison) (*argoapplication.ArgoSelection, *argoapplication.ArgoSelection) {
 	// Find duplicates
 	var duplicateYaml []*unstructured.Unstructured
 	for _, baseApp := range baseApps.SelectedApps {
 		for _, targetApp := range targetApps.SelectedApps {
-			if baseApp.Id == targetApp.Id && yamlEqual(baseApp.Yaml, targetApp.Yaml) {
+			if baseApp.Id == targetApp.Id && applicationsEqual(baseApp, targetApp, generated) {
 				if shouldAlwaysRender(baseApp, targetApp) {
 					log.Debug().
 						Str(baseApp.Kind.ShortName(), baseApp.Name).
@@ -27,8 +31,15 @@ func RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps *argoapplication.
 						Msg("Keeping ApplicationSet until Argo CD renders its templatePatch")
 					break
 				}
+				if generated != nil && (baseApp.Generated || targetApp.Generated) &&
+					(generated.watchesChangedFiles(baseApp) || generated.watchesChangedFiles(targetApp)) {
+					break
+				}
 				log.Debug().Str(baseApp.Kind.ShortName(), baseApp.Name).Msg("Skipping application because it has not changed")
 				duplicateYaml = append(duplicateYaml, baseApp.Yaml)
+				// The original YAML can differ by preview revision. Remove both
+				// matched copies without modifying the Applications used to render.
+				duplicateYaml = append(duplicateYaml, targetApp.Yaml)
 				break
 			}
 		}
