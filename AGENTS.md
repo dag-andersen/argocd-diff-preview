@@ -72,8 +72,9 @@ generated diff against a saved "golden" file.
 Prefer `UseLocalFixtures: true` for cases that only need the local checkout.
 Put the complete base in `integration-test/fixture/<case>/base` and changed
 files in `integration-test/fixture/<case>/target`. The harness copies the base
-into both checkouts, then overlays the target files. Expected outputs stay in
-`integration-test/<case>/target`. Use synthetic branch names in the case metadata;
+into both checkouts, then overlays the target files. Expected outputs go in
+`integration-test/expected/<case>` (append `Suffix` to the case directory for
+variants). Use synthetic branch names in the case metadata;
 you do not need to publish those branches. Use real branches if the case needs
 the repo server to fetch Git revisions or refs remotely.
 

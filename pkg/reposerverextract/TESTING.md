@@ -16,8 +16,10 @@ can prove the behavior, rather than duplicating it at every layer.
   Assert the requested revision and the reachable files, not the shape of the
   staging directory unless the layout itself is the behavior at risk.
 - Use `make run-repo-server-smoke-tests` for real renders with checked-in
-  fixtures. Use the wider integration suite for cases requiring remote inputs
-  or other render methods. See the fixture guide in [AGENTS.md](../../AGENTS.md).
+  inputs under `integration-test/fixture` and goldens under
+  `integration-test/expected`. Use the wider integration suite for cases
+  requiring remote inputs or other render methods. See the fixture guide in
+  [AGENTS.md](../../AGENTS.md).
 
 The audit in [#450](https://github.com/dag-andersen/argocd-diff-preview/pull/450)
 is useful background. Override-injected Helm values, environment placeholders,

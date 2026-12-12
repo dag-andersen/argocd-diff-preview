@@ -1245,6 +1245,9 @@ func getBranchDir(tc TestCase) string {
 
 // getExpectedDir returns the directory containing expected output files.
 func getExpectedDir(tc TestCase) string {
+	if tc.UseLocalFixtures {
+		return filepath.Join("expected", getBranchDir(tc)+tc.Suffix)
+	}
 	return filepath.Join(getBranchDir(tc), "target"+tc.Suffix)
 }
 
