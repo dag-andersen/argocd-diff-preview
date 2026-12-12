@@ -89,6 +89,8 @@ Child applications discovered through the App of Apps expansion are subject to t
 
     When using application selection filters together with `--traverse-app-of-apps`, make sure your **root and intermediate applications pass the filters**, not just the leaf applications you care about.
 
+    If an ApplicationSet generates a traversal root, changing the ApplicationSet manifest alone may not keep an equivalent generated root selected. Give the generated root a watch pattern that covers the descendant files you want to preview, or set `argocd-diff-preview/render: "always"` on it through the ApplicationSet template. The same principle applies to intermediate apps: a matching watch on a leaf cannot make an ancestor render.
+
 !!! tip "Watch patterns on child apps"
     You can add `argocd-diff-preview/watch-pattern` or `argocd.argoproj.io/manifest-generate-paths` annotations directly to your child Application manifests. These annotations are evaluated against the PR's changed files, just like they are for top-level applications.
 

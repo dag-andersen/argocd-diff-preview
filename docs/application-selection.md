@@ -25,7 +25,7 @@ The `argocd-diff-preview/watch-pattern` annotation allows you to specify which f
 - Add the `argocd-diff-preview/watch-pattern` annotation to your Application or ApplicationSet manifests
 - The annotation accepts a comma-separated list of file paths or regex patterns
 - Applications are automatically rendered when their watch-patterns match changed files
-- Applications are always rendered if their own manifest file changes (no need to include it in the pattern)
+- A change to an Application's own manifest passes the changed-file check without a matching watch pattern. For ApplicationSets, see [how generated Applications are selected](#how-generated-applications-are-selected).
 
 !!! important "Note"
     The `argocd-diff-preview/watch-pattern` annotation must exist in the base branch for filtering to work. This ensures the tool knows which files to watch before comparing branches.
@@ -104,6 +104,12 @@ spec:
   # ...
 ```
 
+#### How generated Applications are selected
+
+A change to an ApplicationSet manifest passes the changed-file check for expanding the set. It does not automatically require rendering every generated Application.
+
+When the preview can match a generated Application unambiguously across both branches and its rendered Application definition is equivalent, it can skip both copies if neither watches any changed file. Add `argocd-diff-preview/watch-pattern` or `argocd.argoproj.io/manifest-generate-paths` to the ApplicationSet template to declare the generated Application's dependencies. With no watch annotation, the `watch-if-no-watch-pattern-found` setting still applies. To force rendering, put `argocd-diff-preview/render: "always"` on the generated Application through the template, not just on the ApplicationSet.
+
 ### Option B: Argo CD Manifest Paths Annotation (BETA)
 
 As an alternative to the `watch-pattern` annotation, you can use Argo CD's native `argocd.argoproj.io/manifest-generate-paths` annotation. This annotation serves a similar purpose: defining which file paths should trigger a render for the application.
@@ -145,7 +151,7 @@ The simplest approach is to use the `--auto-detect-files-changed` flag (enabled 
 **How it works:**
 - Applications with a `watch-pattern` annotation are rendered only if their patterns match changed files
 - Applications without a `watch-pattern` annotation follow the `--watch-if-no-watch-pattern-found` setting
-- Applications are always rendered if their own manifest file changes
+- An Application's own manifest change passes the changed-file check. An ApplicationSet manifest change does not by itself require rendering every generated Application.
 
 ```yaml title=".github/workflows/generate-diff.yml" linenums="1" hl_lines="36-37"
 name: Generate Diff
