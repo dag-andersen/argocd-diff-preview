@@ -46,6 +46,7 @@ type TestCase struct {
 	TargetBranch               string
 	BaseBranch                 string
 	UseLocalFixtures           bool   // Copy the case's fixtures instead of cloning Git branches
+	TargetFixtureOverlay       string // Optional fixture directory to copy over the shared target
 	Suffix                     string // Used for multiple test variations on same branch
 	LineCount                  string
 	DiffIgnore                 string
@@ -101,8 +102,8 @@ var testCases = []TestCase{
 		TargetBranch:               "integration-test/generated-refactor/target",
 		Suffix:                     "-2",
 		UseLocalFixtures:           true,
+		TargetFixtureOverlay:       "target-watched-change",
 		RenderMethod:               "repo-server-api",
-		FilesChanged:               "appset.yaml,manifests/alpha/configmap.yaml",
 		WatchIfNoWatchPatternFound: "true",
 	},
 	// Repo-server mode streams the fixture files directly, so this case can
@@ -756,6 +757,11 @@ func runTestCase(t *testing.T, tc TestCase, createCluster bool) {
 		}
 		if err := copyDir(filepath.Join(fixtures, "target"), runDirs.TargetBranch); err != nil {
 			t.Fatalf("Failed to overlay target fixture: %v", err)
+		}
+		if tc.TargetFixtureOverlay != "" {
+			if err := copyDir(filepath.Join(fixtures, tc.TargetFixtureOverlay), runDirs.TargetBranch); err != nil {
+				t.Fatalf("Failed to overlay target fixture variant: %v", err)
+			}
 		}
 	}
 
