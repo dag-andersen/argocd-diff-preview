@@ -22,7 +22,7 @@ type ArgoResource struct {
 	Name            string // The name is the original name of the Application
 	FileName        string
 	Branch          git.BranchType
-	appSetGenerated bool // Generated from an ApplicationSet by the conversion step.
+	AppSetGenerated bool // Generated from an ApplicationSet by the conversion step.
 }
 
 // NewArgoResource creates a new ArgoResource

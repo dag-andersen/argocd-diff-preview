@@ -9,8 +9,8 @@ import (
 
 func TestFilterUnchangedGeneratedApps(t *testing.T) {
 	for _, tc := range []struct {
-		name                                                                                         string
-		watch, dependency, fallback, selective, external, chart, standalone, duplicate, always, skip bool
+		name                                                                                                      string
+		watch, dependency, fallback, selective, external, chart, multiSource, standalone, duplicate, always, skip bool
 	}{
 		{name: "generator only", watch: true, skip: true},
 		{name: "watched change", watch: true, dependency: true},
@@ -19,6 +19,8 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 		{name: "selective redirects preserve pins", watch: true, selective: true},
 		{name: "external revision changed", watch: true, external: true},
 		{name: "chart version changed", watch: true, chart: true},
+		{name: "multiple redirected sources", watch: true, multiSource: true, skip: true},
+		{name: "multiple sources with a changed chart version", watch: true, multiSource: true, chart: true},
 		{name: "standalone app", watch: true, standalone: true},
 		{name: "duplicate generated name", watch: true, duplicate: true},
 		{name: "always render", watch: true, always: true},
@@ -27,15 +29,24 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 			repo := mustNewTestSelector(t, "test/repo", "")
 			makeApp := func(revision string) ArgoResource {
 				app := createGeneratedApplicationForTest("alpha", "appset.yaml")
-				app.appSetGenerated = true
+				app.AppSetGenerated = true
 				source := map[string]any{"repoURL": "https://github.com/test/repo.git", "path": "manifests/alpha", "targetRevision": revision}
 				if tc.external {
 					source["repoURL"] = "https://github.com/test/external.git"
 				}
-				if tc.chart {
+				if tc.chart && !tc.multiSource {
 					source["chart"] = "alpha"
 				}
-				require.NoError(t, unstructured.SetNestedMap(app.Yaml.Object, source, "spec", "source"))
+				if tc.multiSource {
+					secondary := map[string]any{"repoURL": source["repoURL"], "ref": "values", "targetRevision": revision}
+					if tc.chart {
+						secondary = map[string]any{"repoURL": source["repoURL"], "chart": "alpha", "targetRevision": revision}
+					}
+					unstructured.RemoveNestedField(app.Yaml.Object, "spec", "source")
+					require.NoError(t, unstructured.SetNestedSlice(app.Yaml.Object, []any{source, secondary}, "spec", "sources"))
+				} else {
+					require.NoError(t, unstructured.SetNestedMap(app.Yaml.Object, source, "spec", "source"))
+				}
 				annotations := map[string]string{}
 				if tc.watch {
 					annotations["argocd.argoproj.io/manifest-generate-paths"] = "/manifests/alpha"
@@ -47,7 +58,8 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 				return app
 			}
 			a, b := makeApp("base"), makeApp("target")
-			b.appSetGenerated = !tc.standalone
+			originalBase, originalTarget := a.Yaml.DeepCopy(), b.Yaml.DeepCopy()
+			b.AppSetGenerated = !tc.standalone
 			base, target := &ArgoSelection{SelectedApps: []ArgoResource{a}}, &ArgoSelection{SelectedApps: []ArgoResource{b}}
 			if tc.duplicate {
 				other := b
@@ -76,14 +88,8 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 				require.Empty(t, base.SkippedApps)
 				require.Empty(t, target.SkippedApps)
 			}
-			for _, original := range []struct {
-				app      ArgoResource
-				revision string
-			}{{a, "base"}, {b, "target"}} {
-				actual, _, err := unstructured.NestedString(original.app.Yaml.Object, "spec", "source", "targetRevision")
-				require.NoError(t, err)
-				require.Equal(t, original.revision, actual)
-			}
+			require.Equal(t, originalBase, a.Yaml)
+			require.Equal(t, originalTarget, b.Yaml)
 		})
 	}
 }

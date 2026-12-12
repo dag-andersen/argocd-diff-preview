@@ -39,7 +39,7 @@ func FilterUnchangedGeneratedApps(base, target *ArgoSelection, repo repository.S
 			continue
 		}
 		a, b := base.SelectedApps[i], target.SelectedApps[j]
-		if !a.appSetGenerated || !b.appSetGenerated || a.FileName != b.FileName || a.Yaml == nil || b.Yaml == nil ||
+		if !a.AppSetGenerated || !b.AppSetGenerated || a.FileName != b.FileName || a.Yaml == nil || b.Yaml == nil ||
 			a.GetRenderMode() == RenderAlways || b.GetRenderMode() == RenderAlways {
 			continue
 		}
