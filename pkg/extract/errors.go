@@ -23,6 +23,7 @@ const (
 	ErrorRepoNotFound         ErrorKind = "Unknown desc = repository not found"
 	ErrorCommitSHA            ErrorKind = "to a commit SHA"
 	ErrorFetchChart           ErrorKind = "error fetching chart: failed to fetch chart: failed to get command args to log"
+	ErrorInvalidRevision      ErrorKind = "invalid revision"
 	ErrorClusterVersionFailed ErrorKind = "ComparisonError: Failed to load target state: failed to get cluster version for cluster"
 	ErrorClusterScopeRBAC     ErrorKind = "forbidden: User \"system:serviceaccount:"
 )
@@ -42,6 +43,7 @@ var errorMessages = []string{
 	string(ErrorRepoNotFound),
 	string(ErrorCommitSHA),
 	string(ErrorFetchChart),
+	string(ErrorInvalidRevision),
 	string(ErrorClusterVersionFailed),
 	string(ErrorClusterScopeRBAC),
 }
