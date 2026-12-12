@@ -15,7 +15,7 @@ can prove the behavior, rather than duplicating it at every layer.
 - Use `go test ./pkg/reposerverextract` for request and file reachability checks.
   Assert the requested revision and the reachable files, not the shape of the
   staging directory unless the layout itself is the behavior at risk.
-- Use `make run-repo-server-smoke-tests` for real renders with checked-in
+- Use `make run-repo-server-fixture-tests` for real renders with checked-in
   inputs under `integration-test/fixture` and goldens under
   `integration-test/expected`. Use the wider integration suite for cases
   requiring remote inputs or other render methods. See the fixture guide in

@@ -117,8 +117,8 @@ run-integration-tests-go-with-cli: go-build
 run-integration-tests-go-with-repo-server-api: go-build
 	cd integration-test && go test -v -timeout 60m -run TestIntegration -render-method=repo-server-api ./...
 
-.PHONY: run-repo-server-smoke-tests
-run-repo-server-smoke-tests: go-build
+.PHONY: run-repo-server-fixture-tests
+run-repo-server-fixture-tests: go-build
 	cd integration-test && go test -count=1 -v -timeout 20m -run '^TestIntegration$$' -local-repo-server-fixtures ./...
 
 run-integration-tests-docker-with-repo-server-api: go-build

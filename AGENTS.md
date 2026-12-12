@@ -78,7 +78,7 @@ variants). Use synthetic branch names in the case metadata;
 you do not need to publish those branches. Use real branches if the case needs
 the repo server to fetch Git revisions or refs remotely.
 
-Run `make run-repo-server-smoke-tests` to run just the checked-in repo-server-api
+Run `make run-repo-server-fixture-tests` to run just the checked-in repo-server-api
 cases. It needs Docker and kind, recreates the test kind cluster with a pinned
 Argo CD chart, and compares outputs without updating goldens. Use
 `TestSingleCase` with `TEST_CASE` and `-local-repo-server-fixtures`

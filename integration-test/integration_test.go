@@ -29,15 +29,15 @@ var (
 
 // Test configuration constants
 const (
-	defaultGitHubOrg  = "dag-andersen"
-	defaultGitOpsRepo = "argocd-diff-preview"
-	defaultTimeout    = "90"
-	defaultLineCount  = "10"
-	defaultMaxDiffLen = "65536"
-	defaultTitle      = "Argo CD Diff Preview"
-	argocdNamespace   = "argocd-diff-preview"
-	clusterName       = "argocd-diff-preview"
-	smokeChartVersion = "10.20.9"
+	defaultGitHubOrg    = "dag-andersen"
+	defaultGitOpsRepo   = "argocd-diff-preview"
+	defaultTimeout      = "90"
+	defaultLineCount    = "10"
+	defaultMaxDiffLen   = "65536"
+	defaultTitle        = "Argo CD Diff Preview"
+	argocdNamespace     = "argocd-diff-preview"
+	clusterName         = "argocd-diff-preview"
+	fixtureChartVersion = "10.20.9"
 )
 
 // TestCase defines a single integration test case
@@ -484,7 +484,7 @@ func TestIntegration(t *testing.T) {
 	cases := testCases
 	if *localRepoServerFixtures {
 		if *useDocker {
-			t.Fatal("the repo-server smoke suite uses the local Go binary")
+			t.Fatal("the repo-server fixture tests use the local Go binary")
 		}
 		cases = slices.DeleteFunc(slices.Clone(cases), func(tc TestCase) bool {
 			return !tc.UseLocalFixtures || effectiveRenderMethod(tc) != "repo-server-api"
@@ -528,7 +528,7 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
-	// Keep the smoke suite in declaration order for repeatable runs.
+	// Keep the fixture cases in declaration order for repeatable runs.
 	// The full suite still groups and shuffles cases to minimize cluster recreations.
 	if !*localRepoServerFixtures {
 		cases = orderTestCases(cases)
@@ -1127,7 +1127,7 @@ func buildArgs(tc TestCase, createCluster bool, runDirs RunDirs, repoRoot string
 		"--disable-client-throttling",
 	}
 	if *localRepoServerFixtures {
-		args = append(args, "--argocd-chart-version", smokeChartVersion)
+		args = append(args, "--argocd-chart-version", fixtureChartVersion)
 	}
 	if tc.RepoRegex != "" {
 		args = append(args, "--repo-regex", tc.RepoRegex)
