@@ -1077,26 +1077,26 @@ func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.Applicati
 	if _, err := os.Stat(sourceDir); err != nil {
 		return "", nil, fmt.Errorf("failed to inspect source dir %q: %w", sourceDir, err)
 	}
-	if isLocalHelmChart(sourceDir) && !isKustomizeSource(sourceDir) && !hasOutOfChartValueFile(branchFolder, sourceDir, source) {
+	if isLocalHelmChart(sourceDir) && !isKustomizeSource(sourceDir) && !hasOutOfChartHelmInput(branchFolder, sourceDir, source) {
 		return sourceDir, nil, nil
 	}
 
 	return branchFolder, nil, nil
 }
 
-// hasOutOfChartValueFile reports whether any of the source's Helm valueFiles
+// hasOutOfChartHelmInput reports whether a Helm value file or file parameter
 // resolves to a path outside the chart directory (sourceDir). Argo CD resolves
 // a leading-slash value file relative to the repository root and a relative
 // value file relative to the chart (app) directory, so a value file can escape
 // the chart directory either via an absolute "/path" or a relative "../path".
 //
-// When a value file lives outside the chart directory, narrowing the repo
+// When an input file lives outside the chart directory, narrowing the repo
 // server stream to only the chart directory would drop that file from the
 // tarball and the render would fail with "no such file or directory". In that
 // case the caller must keep streaming the whole branch folder so the
 // out-of-chart value files remain reachable. URL value files (e.g. https://…)
 // are remote and never force the branch root.
-func hasOutOfChartValueFile(branchFolder, sourceDir string, source v1alpha1.ApplicationSource) bool {
+func hasOutOfChartHelmInput(branchFolder, sourceDir string, source v1alpha1.ApplicationSource) bool {
 	if source.Helm == nil {
 		return false
 	}
@@ -1109,32 +1109,37 @@ func hasOutOfChartValueFile(branchFolder, sourceDir string, source v1alpha1.Appl
 	}
 	chartRoot := absSourceDir + string(os.PathSeparator)
 
-	for _, vf := range source.Helm.ValueFiles {
-		if vf == "" {
+	paths := make([]string, 0, len(source.Helm.ValueFiles)+len(source.Helm.FileParameters))
+	paths = append(paths, source.Helm.ValueFiles...)
+	for _, param := range source.Helm.FileParameters {
+		paths = append(paths, param.Path)
+	}
+	for _, inputPath := range paths {
+		if inputPath == "" {
 			continue
 		}
-		// Skip $ref value files - this function is only reached on the fast
+		// Skip $ref paths - this function is only reached on the fast
 		// path where there are no ref sources, but be defensive.
-		if strings.HasPrefix(vf, "$") {
+		if strings.HasPrefix(inputPath, "$") {
 			continue
 		}
-		// Skip remote URL value files (e.g. https://...). A URL has a scheme
+		// Skip remote URLs (e.g. https://...). A URL has a scheme
 		// and is fetched by the repo server, not read from the tarball.
-		if u, parseErr := url.Parse(vf); parseErr == nil && u.Scheme != "" {
+		if u, parseErr := url.Parse(inputPath); parseErr == nil && u.Scheme != "" {
 			continue
 		}
 
 		var resolved string
-		if filepath.IsAbs(vf) {
+		if filepath.IsAbs(inputPath) {
 			// Leading-slash value files are resolved relative to the repo root.
 			abs, absErr := filepath.Abs(branchFolder)
 			if absErr != nil {
 				return true
 			}
-			resolved = filepath.Join(abs, vf)
+			resolved = filepath.Join(abs, inputPath)
 		} else {
 			// Relative value files are resolved relative to the chart directory.
-			resolved = filepath.Join(absSourceDir, vf)
+			resolved = filepath.Join(absSourceDir, inputPath)
 		}
 
 		if resolved != absSourceDir && !strings.HasPrefix(resolved+string(os.PathSeparator), chartRoot) {
