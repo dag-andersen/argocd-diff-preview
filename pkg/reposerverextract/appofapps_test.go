@@ -3,8 +3,9 @@ package reposerverextract
 // Tests for the app-of-apps expansion logic in appofapps.go.
 //
 // RenderApplicationsFromBothBranchesWithAppOfApps requires a live Argo CD repo
-// server and is covered by integration tests. This file focuses on the pure
-// helper functions that can be exercised without any network or cluster:
+// server and is covered by integration tests. See pinned_child_test.go for
+// a render-level regression test that runs a repo server without Kubernetes.
+// This file focuses on the pure helper functions:
 //
 //   - visitedKey – produces a unique deduplication key.
 //   - specHashOf  – stable content hash of the spec field.

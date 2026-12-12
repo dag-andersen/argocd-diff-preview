@@ -12,9 +12,11 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/util/retry"
 )
 
 func (c *Client) CheckIfResourceExists(gvr schema.GroupVersionResource, namespace string, name string) (bool, error) {
@@ -102,12 +104,15 @@ func (c *Client) ApplyManifest(obj *unstructured.Unstructured, source string, fa
 		logEvent.Msg("Applying cluster-scoped manifest with server-side apply")
 	}
 
-	_, err = resourceInterface.Apply(
-		context.Background(),
-		obj.GetName(),
-		obj,
-		metav1.ApplyOptions{FieldManager: "argocd-diff-preview"},
-	)
+	err = retry.OnError(retry.DefaultBackoff, apierrors.IsConflict, func() error {
+		_, err := resourceInterface.Apply(
+			context.Background(),
+			obj.GetName(),
+			obj,
+			metav1.ApplyOptions{FieldManager: "argocd-diff-preview"},
+		)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("failed to apply %s/%s: %w", obj.GetKind(), obj.GetName(), err)
 	}

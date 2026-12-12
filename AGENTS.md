@@ -55,7 +55,7 @@ generated diff against a saved "golden" file.
 
 ### How it works (the mental model)
 
-- Each test case clones **two real Git branches** from the upstream repo
+- Most test cases clone **two real Git branches** from the upstream repo
   (`dag-andersen/argocd-diff-preview`): a `base` branch and a `target` branch.
   These branches are full snapshots of the whole repo. The tool diffs them.
 - The test data lives in branches named `integration-test/branch-N/base` and
@@ -66,6 +66,24 @@ generated diff against a saved "golden" file.
   the golden file the actual run is compared against.
 - Test cases are defined as `TestCase` structs in
   `integration-test/integration_test.go` (see the big `testCases` slice).
+
+### Checked-in fixtures for repo-server-api
+
+Prefer `UseLocalFixtures: true` for cases that only need the local checkout.
+Put the complete base in `integration-test/fixture/<case>/base` and changed
+files in `integration-test/fixture/<case>/target`. The harness copies the base
+into both checkouts, then overlays the target files. Expected outputs go in
+`integration-test/expected/<case>` (append `Suffix` to the case directory for
+variants). Use synthetic branch names in the case metadata;
+you do not need to publish those branches. Use real branches if the case needs
+the repo server to fetch Git revisions or refs remotely.
+
+Run `make run-repo-server-fixture-tests` to run just the checked-in repo-server-api
+cases. It needs Docker and kind, recreates the test kind cluster with a pinned
+Argo CD chart, and compares outputs without updating goldens. Use
+`TestSingleCase` with `TEST_CASE` and `-local-repo-server-fixtures`
+to debug or update one case. `branch-22/target` and `helm-file-parameter/target`
+are examples.
 
 ### Steps to add a new test
 
