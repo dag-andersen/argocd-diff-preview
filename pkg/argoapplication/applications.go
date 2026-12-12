@@ -16,17 +16,13 @@ import (
 
 // ArgoResource represents an Argo CD Application or ApplicationSet
 type ArgoResource struct {
-	Yaml     *unstructured.Unstructured
-	Kind     ApplicationKind
-	Id       string // The ID is the name of the k8s resource
-	Name     string // The name is the original name of the Application
-	FileName string
-	Branch   git.BranchType
-
-	// Keep the original template sources for expansion and the generated
-	// definition for comparison before branch-specific child source patching.
-	originalAppSetTemplate map[string]any
-	generatedDefinition    *unstructured.Unstructured
+	Yaml            *unstructured.Unstructured
+	Kind            ApplicationKind
+	Id              string // The ID is the name of the k8s resource
+	Name            string // The name is the original name of the Application
+	FileName        string
+	Branch          git.BranchType
+	appSetGenerated bool // Generated from an ApplicationSet by the conversion step.
 }
 
 // NewArgoResource creates a new ArgoResource

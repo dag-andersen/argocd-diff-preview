@@ -261,6 +261,7 @@ func run(cfg *Config) error {
 
 	// Check for duplicates again
 	baseApps, targetApps = duplicates.RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps)
+	argoapplication.FilterUnchangedGeneratedApps(baseApps, targetApps, cfg.RepoSelector, redirectRevisions, appSelectionOptions)
 
 	// Return if no applications are found
 	foundBaseApps = len(baseApps.SelectedApps) > 0

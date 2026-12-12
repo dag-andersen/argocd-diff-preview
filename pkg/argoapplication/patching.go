@@ -21,9 +21,6 @@ func patchApplications(
 	var patchedApps []ArgoResource
 
 	for _, app := range applications {
-		if app.Kind == ApplicationSet {
-			app.originalAppSetTemplate, _, _ = unstructured.NestedMap(app.Yaml.Object, "spec", "template", "spec")
-		}
 		patchedApp, err := PatchApplication(
 			argocdNamespace,
 			app,

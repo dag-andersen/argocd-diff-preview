@@ -13,7 +13,6 @@ import (
 	"github.com/dag-andersen/argocd-diff-preview/pkg/git"
 	"github.com/dag-andersen/argocd-diff-preview/pkg/repository"
 	"github.com/dag-andersen/argocd-diff-preview/pkg/utils"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func ConvertAppSetsToAppsInBothBranches(
@@ -67,8 +66,6 @@ func ConvertAppSetsToAppsInBothBranches(
 		log.Error().Str("branch", targetBranch.Name).Msg("❌ Failed to generate target apps")
 		return nil, nil, time.Since(startTime), err
 	}
-	skipUnchangedGeneratedApps(baseApps, targetApps, appSelectionOptions)
-
 	log.Debug().Msgf("Converted ApplicationSets to Applications in %s", time.Since(startTime).Round(time.Second))
 
 	return baseApps, targetApps, time.Since(startTime), nil
@@ -304,11 +301,7 @@ func generateAppsFromAppSet(
 	failOnDuplicateGeneratedApplications bool,
 ) ([]ArgoResource, error) {
 	retryCount := 5
-	manifest, err := appSetGenerationManifest(appSet)
-	if err != nil {
-		return nil, err
-	}
-	generatedApps, err := argocd.AppsetGenerateWithRetry(manifest, tempFolder, retryCount)
+	generatedApps, err := argocd.AppsetGenerateWithRetry(appSet.Yaml, tempFolder, retryCount)
 	if err != nil {
 		log.Error().Err(err).Str("branch", branch.Name).Str(appSet.Kind.ShortName(), appSet.GetLongName()).Msg("❌ Failed to generate applications from ApplicationSet")
 		return nil, err
@@ -343,9 +336,7 @@ func generateAppsFromAppSet(
 
 		docCopy := doc.DeepCopy()
 		app := NewArgoResource(docCopy, Application, name, name, appSet.FileName, branch.Type())
-		if manifest != appSet.Yaml {
-			app.generatedDefinition = &doc
-		}
+		app.appSetGenerated = true
 		apps = append(apps, *app)
 	}
 
@@ -359,27 +350,6 @@ func generateAppsFromAppSet(
 	)
 
 	return apps, nil
-}
-
-// Generator revisions must point at the checkout during expansion. Workload
-// source revisions can wait until the generated Applications are patched.
-func appSetGenerationManifest(appSet ArgoResource) (*unstructured.Unstructured, error) {
-	patch, _, _ := unstructured.NestedString(appSet.Yaml.Object, "spec", "templatePatch")
-	if appSet.originalAppSetTemplate == nil || strings.TrimSpace(patch) != "" {
-		return appSet.Yaml, nil
-	}
-	manifest := appSet.Yaml.DeepCopy()
-	for _, field := range []string{"source", "sources"} {
-		path := []string{"spec", "template", "spec", field}
-		if source, exists := appSet.originalAppSetTemplate[field]; exists {
-			if err := unstructured.SetNestedField(manifest.Object, source, path...); err != nil {
-				return nil, err
-			}
-		} else {
-			unstructured.RemoveNestedField(manifest.Object, path...)
-		}
-	}
-	return manifest, nil
 }
 
 func duplicateGeneratedApplicationNames(apps []ArgoResource) []string {
