@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: helm-file-parameter
+  annotations:
+    argocd-diff-preview/watch-pattern: '^apps/shared/message\.txt$'
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  source:
+    repoURL: https://github.com/dag-andersen/argocd-diff-preview.git
+    targetRevision: HEAD
+    path: apps/chart
+    helm:
+      fileParameters:
+        - name: message
+          path: ../shared/message.txt
