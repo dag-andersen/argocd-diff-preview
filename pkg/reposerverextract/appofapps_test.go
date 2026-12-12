@@ -207,7 +207,7 @@ func TestBuildChildApplication_LeavesUnlistedRevisionUntouched(t *testing.T) {
 	// targetRevision "feature-branch" is NOT in the redirect list, so the child
 	// must keep its pinned ref.
 	manifest := childAppManifest(repoURL, "feature-branch")
-	child, err := buildChildApplication("argocd", manifest, "parent: root", git.Target, targetBranch, *selector, []string{"main", "HEAD"})
+	child, err := buildChildApplication("argocd", manifest, "parent: root", git.Target, targetBranch, *selector, []string{"main", "HEAD"}, false)
 	require.NoError(t, err)
 	require.NotNil(t, child)
 
@@ -224,7 +224,7 @@ func TestBuildChildApplication_RedirectsListedRevision(t *testing.T) {
 	// targetRevision "main" IS in the redirect list, so the child must be
 	// redirected to the target branch.
 	manifest := childAppManifest(repoURL, "main")
-	child, err := buildChildApplication("argocd", manifest, "parent: root", git.Target, targetBranch, *selector, []string{"main", "HEAD"})
+	child, err := buildChildApplication("argocd", manifest, "parent: root", git.Target, targetBranch, *selector, []string{"main", "HEAD"}, false)
 	require.NoError(t, err)
 	require.NotNil(t, child)
 
@@ -241,7 +241,7 @@ func TestBuildChildApplication_EmptyListRedirectsAll(t *testing.T) {
 	// An empty redirect list preserves the original "redirect everything"
 	// default behavior.
 	manifest := childAppManifest(repoURL, "feature-branch")
-	child, err := buildChildApplication("argocd", manifest, "parent: root", git.Target, targetBranch, *selector, nil)
+	child, err := buildChildApplication("argocd", manifest, "parent: root", git.Target, targetBranch, *selector, nil, false)
 	require.NoError(t, err)
 	require.NotNil(t, child)
 

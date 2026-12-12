@@ -22,6 +22,9 @@ type ArgoResource struct {
 	Name     string // The name is the original name of the Application
 	FileName string
 	Branch   git.BranchType
+	Metadata *ApplicationMetadata
+
+	generationProject string
 }
 
 // NewArgoResource creates a new ArgoResource
@@ -120,6 +123,12 @@ func getApplications(
 	log.Info().Str("branch", branch.Name).Msgf("🤖 Which resulted in %d Kubernetes resources", len(k8sResources))
 
 	allApps := FromResourceToApplication(k8sResources)
+	if appSelectionOptions.CaptureMetadata {
+		for i := range allApps {
+			path := allApps[i].FileName
+			allApps[i].CaptureMetadata(&path, nil)
+		}
+	}
 
 	log.Info().Str("branch", branch.Name).Msgf("🤖 Which resulted in %d Argo CD Applications or ApplicationSets", len(allApps))
 

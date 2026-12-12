@@ -208,7 +208,9 @@ func RenderApplicationsFromBothBranches(
 			}
 
 			renderedApps.Add(1)
-			results <- result{app: extract.CreateExtractedApp(app.Id, app.Name, app.FileName, manifests, app.Branch)}
+			extractedApp := extract.CreateExtractedApp(app.Id, app.Name, app.FileName, manifests, app.Branch)
+			extractedApp.Metadata = app.Metadata
+			results <- result{app: extractedApp}
 		}(app)
 	}
 

@@ -85,6 +85,7 @@ var (
 	DefaultRenderMethod                         = "server-api"
 	DefaultArgocdConfigPath                     = "./argocd-config"
 	DefaultOutputAppManifests                   = false
+	DefaultOutputAppMetadata                    = false
 	DefaultOutputBranchManifests                = false
 	DefaultIncludeHelmHooks                     = false
 	DefaultTraverseAppOfApps                    = false
@@ -139,6 +140,7 @@ type RawOptions struct {
 	ArgocdUIURL                          string `mapstructure:"argocd-ui-url"`
 	Concurrency                          uint   `mapstructure:"concurrency"`
 	OutputAppManifests                   bool   `mapstructure:"output-app-manifests"`
+	OutputAppMetadata                    bool   `mapstructure:"output-app-metadata"`
 	OutputBranchManifests                bool   `mapstructure:"output-branch-manifests"`
 	IncludeHelmHooks                     bool   `mapstructure:"include-helm-hooks"`
 	TraverseAppOfApps                    bool   `mapstructure:"traverse-app-of-apps"`
@@ -187,6 +189,7 @@ type Config struct {
 	ArgocdUIURL                          string
 	Concurrency                          uint
 	OutputAppManifests                   bool
+	OutputAppMetadata                    bool
 	OutputBranchManifests                bool
 	IncludeHelmHooks                     bool
 	TraverseAppOfApps                    bool
@@ -350,6 +353,7 @@ func Parse() *Config {
 	rootCmd.Flags().Bool("hide-deleted-app-diff", DefaultHideDeletedAppDiff, "Hide diff content for fully deleted applications (only show deletion header)")
 	rootCmd.Flags().String("argocd-ui-url", DefaultArgocdUIURL, "Argo CD URL to generate application links in diff output (e.g., https://argocd.example.com)")
 	rootCmd.Flags().Bool("output-app-manifests", DefaultOutputAppManifests, "Write per-application manifest files to the output folder (output/base/ and output/target/)")
+	rootCmd.Flags().Bool("output-app-metadata", DefaultOutputAppMetadata, "Write original Application metadata and ApplicationSet provenance to output/applications.json")
 	rootCmd.Flags().Bool("output-branch-manifests", DefaultOutputBranchManifests, "Write all application manifests per branch to a single file (output/base-branch.yaml and output/target-branch.yaml)")
 	rootCmd.Flags().Bool("include-helm-hooks", DefaultIncludeHelmHooks, "Keep resources annotated with helm.sh/hook in the diff and the manifest output files (removed by default)")
 	rootCmd.Flags().Bool("traverse-app-of-apps", DefaultTraverseAppOfApps, "Recursively render child Applications discovered in rendered manifests (app-of-apps pattern). Only supported with --render-method=repo-server-api")
@@ -439,6 +443,7 @@ func (o *RawOptions) ToConfig() (*Config, error) {
 		ArgocdUIURL:                          o.ArgocdUIURL,
 		Concurrency:                          o.Concurrency,
 		OutputAppManifests:                   o.OutputAppManifests,
+		OutputAppMetadata:                    o.OutputAppMetadata,
 		OutputBranchManifests:                o.OutputBranchManifests,
 		IncludeHelmHooks:                     o.IncludeHelmHooks,
 		TraverseAppOfApps:                    o.TraverseAppOfApps,

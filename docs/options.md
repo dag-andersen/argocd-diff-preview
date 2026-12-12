@@ -32,6 +32,7 @@ argocd-diff-preview [FLAGS] [OPTIONS] (--repo <repo> | --repo-regex <regex>) --t
 | `--kind-internal`                   | `KIND_INTERNAL`                   | `false` | Use the kind cluster's internal address in the kubeconfig (allows connecting to the cluster when running the CLI in a container) |
 | `--version`, `-v`                   | -                                 | -       | Prints version information                                                                                                       |
 | `--output-app-manifests`            | `OUTPUT_APP_MANIFESTS`            | `false` | Write each application's manifests to its own file under `output/base/` and `output/target/`                                     |
+| `--output-app-metadata`             | `OUTPUT_APP_METADATA`             | `false` | Write original Application metadata and ApplicationSet provenance to `output/applications.json`                               |
 | `--output-branch-manifests`         | `OUTPUT_BRANCH_MANIFESTS`         | `false` | Write all application manifests per branch into a single file (`output/base-branch.yaml` and `output/target-branch.yaml`)        |
 | `--include-helm-hooks`              | `INCLUDE_HELM_HOOKS`              | `false` | Keep resources annotated with `helm.sh/hook` in the diff and the manifest output files                                          |
 
