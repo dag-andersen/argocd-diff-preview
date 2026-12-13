@@ -106,9 +106,9 @@ spec:
 
 #### How generated Applications are selected
 
-A change to an ApplicationSet manifest passes the changed-file check for expanding the set. It does not automatically require rendering every generated Application.
+A change to the ApplicationSet file can trigger generation, but it doesn't force every generated Application to render. The preview can skip an unchanged generated Application if it finds one clear match across the two branches and neither copy watches a changed file.
 
-When the preview can match a generated Application unambiguously across both branches and its rendered Application definition is equivalent, it can skip both copies if neither watches any changed file. Add `argocd-diff-preview/watch-pattern` or `argocd.argoproj.io/manifest-generate-paths` to the ApplicationSet template to declare the generated Application's dependencies. With no watch annotation, the `watch-if-no-watch-pattern-found` setting still applies. To force rendering, put `argocd-diff-preview/render: "always"` on the generated Application through the template, not just on the ApplicationSet.
+Use `spec.template.metadata.annotations` to give generated Applications their own `argocd-diff-preview/watch-pattern` or `argocd.argoproj.io/manifest-generate-paths`. If a generated Application has no watch annotation, the `watch-if-no-watch-pattern-found` setting still applies. To always render a generated Application once the set is expanded, put `argocd-diff-preview/render: "always"` in the template, not just on the ApplicationSet itself.
 
 ### Option B: Argo CD Manifest Paths Annotation (BETA)
 
