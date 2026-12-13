@@ -7,6 +7,7 @@ import (
 
 	"github.com/dag-andersen/argocd-diff-preview/pkg/argoapplication"
 	"github.com/dag-andersen/argocd-diff-preview/pkg/git"
+	"github.com/dag-andersen/argocd-diff-preview/pkg/repository"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -287,6 +288,50 @@ func TestFilterDuplicates_PreservesExistingSkippedApps(t *testing.T) {
 	assert.Len(t, result.SelectedApps, 1)
 	assert.Equal(t, "app2", result.SelectedApps[0].Name)
 	assert.Len(t, result.SkippedApps, 2) // skippedApp + app1
+}
+
+func TestExactDuplicatePassLeavesGeneratedApplicationsToWatchFilter(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		files   []string
+		collide bool
+		keep    bool
+	}{
+		{name: "watched file changed", files: []string{"appset.yaml", "manifests/values.yaml"}, keep: true},
+		{name: "only the generator changed", files: []string{"appset.yaml"}},
+		{name: "no changed file filter", keep: true},
+		{name: "identical standalone copies also exist", files: []string{"appset.yaml", "manifests/values.yaml"}, collide: true, keep: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			makeSelection := func(branch git.BranchType) *argoapplication.ArgoSelection {
+				app := createTestArgoResourceWithAnnotations("Application", "test", "appset.yaml", branch,
+					map[string]string{argoapplication.AnnotationWatchPattern: "^manifests/"})
+				app.AppSetGenerated = true
+				apps := []argoapplication.ArgoResource{app}
+				if tc.collide {
+					standalone := app
+					standalone.AppSetGenerated = false
+					standalone.FileName = "app.yaml"
+					apps = append(apps, standalone)
+				}
+				return createArgoSelection(apps)
+			}
+			base, target := RemoveIdenticalCopiesBetweenBranches(makeSelection(git.Base), makeSelection(git.Target))
+			require.Len(t, base.SelectedApps, 1)
+			require.Len(t, target.SelectedApps, 1)
+			argoapplication.FilterUnchangedGeneratedApps(base, target, repository.Selector{}, nil,
+				argoapplication.ApplicationSelectionOptions{FilesChanged: tc.files})
+			for _, selection := range []*argoapplication.ArgoSelection{base, target} {
+				if tc.keep {
+					require.Len(t, selection.SelectedApps, 1)
+					require.True(t, selection.SelectedApps[0].AppSetGenerated)
+				} else {
+					require.Empty(t, selection.SelectedApps)
+					require.Len(t, selection.SkippedApps, 1)
+				}
+			}
+		})
+	}
 }
 
 func TestRemoveIdenticalCopiesBetweenBranches_TemplatePatch(t *testing.T) {

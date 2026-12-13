@@ -66,7 +66,6 @@ func ConvertAppSetsToAppsInBothBranches(
 		log.Error().Str("branch", targetBranch.Name).Msg("❌ Failed to generate target apps")
 		return nil, nil, time.Since(startTime), err
 	}
-
 	log.Debug().Msgf("Converted ApplicationSets to Applications in %s", time.Since(startTime).Round(time.Second))
 
 	return baseApps, targetApps, time.Since(startTime), nil
@@ -337,6 +336,7 @@ func generateAppsFromAppSet(
 
 		docCopy := doc.DeepCopy()
 		app := NewArgoResource(docCopy, Application, name, name, appSet.FileName, branch.Type())
+		app.AppSetGenerated = true
 		apps = append(apps, *app)
 	}
 

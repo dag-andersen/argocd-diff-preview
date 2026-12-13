@@ -9,12 +9,19 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// RemoveIdenticalCopiesBetweenBranches finds and filters out duplicate applications between base and target branches
+// RemoveIdenticalCopiesBetweenBranches filters exact duplicates. ApplicationSet
+// children are left to FilterUnchangedGeneratedApps, which checks their watches.
 func RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps *argoapplication.ArgoSelection) (*argoapplication.ArgoSelection, *argoapplication.ArgoSelection) {
 	// Find duplicates
 	var duplicateYaml []*unstructured.Unstructured
 	for _, baseApp := range baseApps.SelectedApps {
+		if baseApp.AppSetGenerated {
+			continue
+		}
 		for _, targetApp := range targetApps.SelectedApps {
+			if targetApp.AppSetGenerated {
+				continue
+			}
 			if baseApp.Id == targetApp.Id && yamlEqual(baseApp.Yaml, targetApp.Yaml) {
 				if shouldAlwaysRender(baseApp, targetApp) {
 					log.Debug().
@@ -104,6 +111,10 @@ func filterDuplicates(apps *argoapplication.ArgoSelection, duplicates []*unstruc
 	var selectedApps []argoapplication.ArgoResource
 	skippedApps := apps.SkippedApps
 	for _, app := range apps.SelectedApps {
+		if app.AppSetGenerated {
+			selectedApps = append(selectedApps, app)
+			continue
+		}
 		appStr, err := yaml.Marshal(app.Yaml)
 		if err != nil {
 			log.Debug().Err(err).Str("app", app.Name).Msg("failed to marshal app YAML, including in results")

@@ -96,13 +96,11 @@ var testCases = []TestCase{
 		WatchIfNoWatchPatternFound: "true",
 	},
 	{
-		Name:                       "generated-refactor/target-2",
-		BaseBranch:                 "integration-test/generated-refactor/base",
-		TargetBranch:               "integration-test/generated-refactor/target",
-		Suffix:                     "-2",
+		Name:                       "generated-refactor-watched-change/target",
+		BaseBranch:                 "integration-test/generated-refactor-watched-change/base",
+		TargetBranch:               "integration-test/generated-refactor-watched-change/target",
 		UseLocalFixtures:           true,
 		RenderMethod:               "repo-server-api",
-		FilesChanged:               "appset.yaml,manifests/alpha/configmap.yaml",
 		WatchIfNoWatchPatternFound: "true",
 	},
 	// Repo-server mode streams the fixture files directly, so this case can

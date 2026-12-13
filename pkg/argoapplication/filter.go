@@ -231,7 +231,10 @@ func (a *ArgoResource) filterByFilesChanged(filesChanged []string, ignoreInvalid
 	if slices.Contains(filesChanged, a.FileName) {
 		return true, "application itself is in the list of files changed"
 	}
+	return a.watchesChangedFiles(filesChanged, ignoreInvalidWatchPattern, watchIfNoWatchPatternFound)
+}
 
+func (a *ArgoResource) watchesChangedFiles(filesChanged []string, ignoreInvalidWatchPattern bool, watchIfNoWatchPatternFound bool) (bool, string) {
 	// Get annotations directly from unstructured
 	annotations, found, err := unstructured.NestedStringMap(a.Yaml.Object, "metadata", "annotations")
 	if err != nil || !found || len(annotations) == 0 {

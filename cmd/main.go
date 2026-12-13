@@ -259,8 +259,9 @@ func run(cfg *Config) error {
 		return err
 	}
 
-	// Check for duplicates again
+	// Generated Applications need a watch check even when their YAML is identical.
 	baseApps, targetApps = duplicates.RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps)
+	argoapplication.FilterUnchangedGeneratedApps(baseApps, targetApps, cfg.RepoSelector, redirectRevisions, appSelectionOptions)
 
 	// Return if no applications are found
 	foundBaseApps = len(baseApps.SelectedApps) > 0
