@@ -11,6 +11,7 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 	for _, tc := range []struct {
 		name                                                                                                      string
 		watch, dependency, fallback, selective, external, chart, multiSource, standalone, duplicate, always, skip bool
+		noFiles, identical                                                                                        bool
 	}{
 		{name: "generator only", watch: true, skip: true},
 		{name: "watched change", watch: true, dependency: true},
@@ -24,6 +25,11 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 		{name: "standalone app", watch: true, standalone: true},
 		{name: "duplicate generated name", watch: true, duplicate: true},
 		{name: "always render", watch: true, always: true},
+		{name: "no changed file list skips exact copies", noFiles: true, identical: true, fallback: true, skip: true},
+		{name: "no changed file list preserves redirected revisions", noFiles: true},
+		{name: "no changed file list preserves changed chart versions", noFiles: true, chart: true},
+		{name: "no changed file list preserves ambiguous pairs", noFiles: true, identical: true, duplicate: true},
+		{name: "no changed file list respects always render", noFiles: true, identical: true, always: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := mustNewTestSelector(t, "test/repo", "")
@@ -57,7 +63,11 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 				app.Yaml.SetAnnotations(annotations)
 				return app
 			}
-			a, b := makeApp("base"), makeApp("target")
+			targetRevision := "target"
+			if tc.identical {
+				targetRevision = "base"
+			}
+			a, b := makeApp("base"), makeApp(targetRevision)
 			originalBase, originalTarget := a.Yaml.DeepCopy(), b.Yaml.DeepCopy()
 			b.AppSetGenerated = !tc.standalone
 			base, target := &ArgoSelection{SelectedApps: []ArgoResource{a}}, &ArgoSelection{SelectedApps: []ArgoResource{b}}
@@ -67,7 +77,10 @@ func TestFilterUnchangedGeneratedApps(t *testing.T) {
 				target.SelectedApps = append(target.SelectedApps, other)
 			}
 			options := ApplicationSelectionOptions{
-				FilesChanged: []string{"appset.yaml"}, WatchIfNoWatchPatternFound: tc.fallback,
+				WatchIfNoWatchPatternFound: tc.fallback,
+			}
+			if !tc.noFiles {
+				options.FilesChanged = []string{"appset.yaml"}
 			}
 			if tc.dependency {
 				options.FilesChanged = append(options.FilesChanged, "manifests/alpha/configmap.yaml")
