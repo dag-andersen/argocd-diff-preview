@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -15,7 +16,7 @@ import (
 // CrashWatcherState tracks restart counts and waiting states across polls
 // for the container crash watcher. Exported for testability.
 type CrashWatcherState struct {
-	// RestartCounts tracks "podName/containerName" -> last seen restart count
+	// RestartCounts tracks the last seen restart count for each pod UID and container.
 	RestartCounts map[string]int32
 	// CrashLoopReported tracks whether we've already warned about CrashLoopBackOff for a given key
 	CrashLoopReported map[string]bool
@@ -50,7 +51,7 @@ func (s *CrashWatcherState) DetectCrashEvents(pods []corev1.Pod) []CrashEvent {
 	for _, pod := range pods {
 		allStatuses := append(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses...)
 		for _, cs := range allStatuses {
-			key := fmt.Sprintf("%s/%s", pod.Name, cs.Name)
+			key := fmt.Sprintf("%s/%s/%s", pod.Name, pod.UID, cs.Name)
 
 			prevCount, seen := s.RestartCounts[key]
 			s.RestartCounts[key] = cs.RestartCount
@@ -124,9 +125,11 @@ func ImagePullHint(containerName string) string {
 // WatchForContainerRestarts starts a background goroutine that monitors pods matching
 // the given label selector for container restarts. It logs a warning whenever a
 // container's restart count increases or when a container enters CrashLoopBackOff.
-// Close the returned channel to stop watching.
-func (c *Client) WatchForContainerRestarts(namespace, labelSelector string, pollInterval time.Duration) chan struct{} {
+// Close the returned channel to stop watching. The returned function reports
+// whether any completed poll detected a restart.
+func (c *Client) WatchForContainerRestarts(namespace, labelSelector string, pollInterval time.Duration) (chan struct{}, func() bool) {
 	stopChan := make(chan struct{})
+	var restartDetected atomic.Bool
 
 	go func() {
 		clientset, err := kubernetes.NewForConfig(c.config)
@@ -138,21 +141,21 @@ func (c *Client) WatchForContainerRestarts(namespace, labelSelector string, poll
 		state := NewCrashWatcherState()
 
 		// pollOnce lists pods and processes crash events, logging any warnings.
-		// Returns false if the stop channel has been closed.
-		pollOnce := func() bool {
+		pollOnce := func() {
 			pods, err := clientset.CoreV1().Pods(namespace).List(
 				context.Background(),
 				metav1.ListOptions{LabelSelector: labelSelector},
 			)
 			if err != nil {
 				log.Debug().Err(err).Msg("Crash watcher: failed to list pods")
-				return true
+				return
 			}
 
 			events := state.DetectCrashEvents(pods.Items)
 			for _, event := range events {
 				switch event.EventType {
 				case "restart":
+					restartDetected.Store(true)
 					log.Warn().Msgf(
 						"🚨🚨🚨🚨🚨 Container '%s' in pod '%s' has restarted (restarts: %d -> %d). This may cause rendering failures or timeouts.",
 						event.ContainerName, event.PodName, event.PrevRestarts, event.CurrRestarts,
@@ -172,7 +175,6 @@ func (c *Client) WatchForContainerRestarts(namespace, labelSelector string, poll
 					}
 				}
 			}
-			return true
 		}
 
 		// Poll immediately to establish baseline restart counts before the first tick
@@ -191,5 +193,5 @@ func (c *Client) WatchForContainerRestarts(namespace, labelSelector string, poll
 		}
 	}()
 
-	return stopChan
+	return stopChan, restartDetected.Load
 }

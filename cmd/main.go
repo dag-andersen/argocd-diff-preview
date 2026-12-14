@@ -233,7 +233,7 @@ func run(cfg *Config) error {
 	}
 
 	// Start background crash watcher for ArgoCD pods
-	stopCrashWatcher := k8sClient.WatchForContainerRestarts(
+	stopCrashWatcher, containerRestartDetected := k8sClient.WatchForContainerRestarts(
 		cfg.ArgocdNamespace,
 		"app.kubernetes.io/part-of=argocd",
 		5*time.Second,
@@ -372,15 +372,6 @@ func run(cfg *Config) error {
 		targetManifests = extract.RemoveHelmHooks(targetManifests)
 	}
 
-	// Create info box for storing run time information
-	statsInfo := diff.StatsInfo{
-		FullDuration:               time.Since(startTime),
-		ExtractDuration:            extractDuration + convertAppSetsToAppsDuration,
-		ArgoCDInstallationDuration: argocdInstallationDuration,
-		ClusterCreationDuration:    clusterCreationDuration,
-		ApplicationCount:           len(baseManifests) + len(targetManifests),
-	}
-
 	// Write manifest files if requested
 	if cfg.OutputAppManifests || cfg.OutputBranchManifests {
 		writeStart := time.Now()
@@ -391,6 +382,16 @@ func run(cfg *Config) error {
 			return err
 		}
 		log.Info().Msgf("💾 Writing manifests to '%s' took %s", cfg.OutputFolder, time.Since(writeStart).Round(time.Millisecond))
+	}
+
+	// Use the same stats in the diff reports and the final log line.
+	statsInfo := diff.StatsInfo{
+		FullDuration:               time.Since(startTime),
+		ExtractDuration:            extractDuration + convertAppSetsToAppsDuration,
+		ArgoCDInstallationDuration: argocdInstallationDuration,
+		ClusterCreationDuration:    clusterCreationDuration,
+		ApplicationCount:           len(baseManifests) + len(targetManifests),
+		ContainerRestartDetected:   containerRestartDetected(),
 	}
 
 	// Generate diff
