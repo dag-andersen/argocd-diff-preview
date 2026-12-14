@@ -108,6 +108,8 @@ spec:
 
 A change to the ApplicationSet file can trigger generation, but it doesn't force every generated Application to render. The preview can skip an unchanged generated Application if it finds one clear match across the two branches and neither copy watches a changed file.
 
+Without a changed-file list, the preview skips only exact generated Application pairs. It keeps pairs with different source revisions because their manifests might differ.
+
 Use `spec.template.metadata.annotations` to give generated Applications their own `argocd-diff-preview/watch-pattern` or `argocd.argoproj.io/manifest-generate-paths`. If a generated Application has no watch annotation, the `watch-if-no-watch-pattern-found` setting still applies. To always render a generated Application once the set is expanded, put `argocd-diff-preview/render: "always"` in the template, not just on the ApplicationSet itself.
 
 ### Option B: Argo CD Manifest Paths Annotation (BETA)

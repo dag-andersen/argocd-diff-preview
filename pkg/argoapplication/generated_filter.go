@@ -7,13 +7,11 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// FilterUnchangedGeneratedApps skips generated Application pairs that have
-// equivalent definitions and no watched changes. The YAML used for rendering
-// is never modified.
+// FilterUnchangedGeneratedApps skips exact copies when no changed-file list
+// is available. With a list, it can also skip equivalent definitions when
+// neither copy watches a changed file. Rendering YAML is never modified.
 func FilterUnchangedGeneratedApps(base, target *ArgoSelection, repo repository.Selector, redirectRevisions []string, options ApplicationSelectionOptions) {
-	if len(options.FilesChanged) == 0 {
-		return
-	}
+	hasChangedFiles := len(options.FilesChanged) > 0
 	index := func(apps []ArgoResource) map[string]int {
 		byName := make(map[string]int, len(apps))
 		for i, app := range apps {
@@ -28,6 +26,9 @@ func FilterUnchangedGeneratedApps(base, target *ArgoSelection, repo repository.S
 	baseIndex, targetIndex := index(base.SelectedApps), index(target.SelectedApps)
 	baseSkip, targetSkip := make(map[int]bool), make(map[int]bool)
 	watchesChanged := func(app ArgoResource) bool {
+		if !hasChangedFiles {
+			return false
+		}
 		// Its ApplicationSet file already triggered expansion. Here we only
 		// check the generated Application's declared dependencies.
 		watches, _ := app.watchesChangedFiles(options.FilesChanged, options.IgnoreInvalidWatchPattern, options.WatchIfNoWatchPatternFound)
@@ -48,7 +49,9 @@ func FilterUnchangedGeneratedApps(base, target *ArgoSelection, repo repository.S
 		// Do not infer redirect provenance when the user supplied a selective
 		// redirect list. With the default policy, normalize same-repo sources
 		// on copies using the exact source-redirection logic used by patching.
-		if len(redirectRevisions) == 0 {
+		// Without a changed-file list, different revisions may contain
+		// different manifests, even when the Application specs otherwise match.
+		if hasChangedFiles && len(redirectRevisions) == 0 {
 			leftCopy, rightCopy := a, b
 			leftCopy.Yaml, rightCopy.Yaml = left.DeepCopy(), right.DeepCopy()
 			const comparisonRevision = "<preview-revision>"
@@ -78,5 +81,9 @@ func FilterUnchangedGeneratedApps(base, target *ArgoSelection, repo repository.S
 	}
 	moveToSkipped(base, baseSkip)
 	moveToSkipped(target, targetSkip)
-	log.Info().Msgf("🤖 Skipped %d unchanged generated Application pairs with no watched changes", len(baseSkip))
+	if hasChangedFiles {
+		log.Info().Msgf("🤖 Skipped %d unchanged generated Application pairs with no watched changes", len(baseSkip))
+	} else {
+		log.Info().Msgf("🤖 Skipped %d identical generated Application pairs", len(baseSkip))
+	}
 }

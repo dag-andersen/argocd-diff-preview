@@ -299,7 +299,7 @@ func TestExactDuplicatePassLeavesGeneratedApplicationsToWatchFilter(t *testing.T
 	}{
 		{name: "watched file changed", files: []string{"appset.yaml", "manifests/values.yaml"}, keep: true},
 		{name: "only the generator changed", files: []string{"appset.yaml"}},
-		{name: "no changed file filter", keep: true},
+		{name: "no changed file filter"},
 		{name: "identical standalone copies also exist", files: []string{"appset.yaml", "manifests/values.yaml"}, collide: true, keep: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
