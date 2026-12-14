@@ -122,6 +122,22 @@ var testCases = []TestCase{
 		WatchIfNoWatchPatternFound: "false",
 	},
 	{
+		Name:                       "helm-mixed-value-files/target",
+		BaseBranch:                 "integration-test/helm-mixed-value-files/base",
+		TargetBranch:               "integration-test/helm-mixed-value-files/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
+	{
+		Name:                       "helm-source-override/target",
+		BaseBranch:                 "integration-test/helm-source-override/base",
+		TargetBranch:               "integration-test/helm-source-override/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
+	{
 		Name:          "branch-1/target-1",
 		TargetBranch:  "integration-test/branch-1/target",
 		BaseBranch:    "integration-test/branch-1/base",
