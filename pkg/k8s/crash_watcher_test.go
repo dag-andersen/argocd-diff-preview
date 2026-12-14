@@ -50,11 +50,26 @@ func TestDetectCrashEvents_FirstPollNoEvents(t *testing.T) {
 	}
 
 	// Verify baseline was recorded
-	if state.RestartCounts["argocd-server-abc/argocd-server"] != 0 {
-		t.Errorf("Expected restart count baseline 0 for server, got %d", state.RestartCounts["argocd-server-abc/argocd-server"])
+	if count, ok := state.RestartCounts["argocd-server-abc//argocd-server"]; !ok || count != 0 {
+		t.Errorf("Expected restart count baseline 0 for server, got %d (present: %t)", count, ok)
 	}
-	if state.RestartCounts["argocd-repo-server-xyz/argocd-repo-server"] != 2 {
-		t.Errorf("Expected restart count baseline 2 for repo-server, got %d", state.RestartCounts["argocd-repo-server-xyz/argocd-repo-server"])
+	if count := state.RestartCounts["argocd-repo-server-xyz//argocd-repo-server"]; count != 2 {
+		t.Errorf("Expected restart count baseline 2 for repo-server, got %d", count)
+	}
+}
+
+func TestDetectCrashEvents_ReplacementPodGetsNewBaseline(t *testing.T) {
+	state := NewCrashWatcherState()
+	pod := makePod("argocd-diff-preview-application-controller-0", []corev1.ContainerStatus{
+		makeContainerStatus("application-controller", 2, ""),
+	}, nil)
+	pod.UID = "original"
+	pods := []corev1.Pod{pod}
+	state.DetectCrashEvents(pods)
+	pods[0].UID = "replacement"
+	pods[0].Status.ContainerStatuses[0].RestartCount = 5
+	if events := state.DetectCrashEvents(pods); len(events) != 0 {
+		t.Fatalf("replacement pod should establish a new baseline, got %+v", events)
 	}
 }
 

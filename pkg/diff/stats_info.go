@@ -11,6 +11,7 @@ type StatsInfo struct {
 	ArgoCDInstallationDuration time.Duration
 	ClusterCreationDuration    time.Duration
 	ApplicationCount           int
+	ContainerRestartDetected   bool
 }
 
 func (t StatsInfo) String() string {
@@ -18,6 +19,10 @@ func (t StatsInfo) String() string {
 }
 
 func (t StatsInfo) Stats() string {
-	return fmt.Sprintf("[Applications: %d], [Full Run: %s], [Rendering: %s], [Cluster: %s], [Argo CD: %s]",
+	stats := fmt.Sprintf("[Applications: %d], [Full Run: %s], [Rendering: %s], [Cluster: %s], [Argo CD: %s]",
 		t.ApplicationCount, t.FullDuration.Round(time.Second), t.ExtractDuration.Round(time.Second), t.ClusterCreationDuration.Round(time.Second), t.ArgoCDInstallationDuration.Round(time.Second))
+	if t.ContainerRestartDetected {
+		stats += ", [Container restart 🚨]"
+	}
+	return stats
 }
