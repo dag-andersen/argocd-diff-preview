@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: generated-no-changed-files
+  annotations:
+    fixture.example.com/description: Keep the ApplicationSet distinct without changing generated apps
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - name: preview
+            repo: https://github.com/dag-andersen/argocd-diff-preview.git
+            revision: HEAD
+            path: manifests/preview
+          - name: pinned
+            repo: https://github.com/argoproj/argocd-example-apps.git
+            revision: 8088f4c0d970abb09e250248cc97e35623447cb5
+            path: guestbook
+  template:
+    metadata:
+      name: 'generated-no-changed-files-{{ .name }}'
+    spec:
+      project: default
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: default
+      source:
+        repoURL: '{{ .repo }}'
+        targetRevision: '{{ .revision }}'
+        path: '{{ .path }}'
