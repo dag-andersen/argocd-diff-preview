@@ -38,7 +38,7 @@ jobs:
             -v $(pwd)/pull-request:/target-branch \
             -v $(pwd)/output:/output \
             -e TARGET_BRANCH=refs/pull/${{ github.event.number }}/merge \
-            -e REPO=${{ github.repository }} \
+            -e REPO=${{ github.repository }} --debug \
             dagandersen/argocd-diff-preview:v0.2.19
 
       - name: Post diff as comment
