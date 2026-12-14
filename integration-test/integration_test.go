@@ -103,6 +103,16 @@ var testCases = []TestCase{
 		RenderMethod:               "repo-server-api",
 		WatchIfNoWatchPatternFound: "true",
 	},
+	// The output must report only two renders (the changed app on both branches).
+	// Rendering the identical pinned pair would leave the diff itself unchanged.
+	{
+		Name:                   "generated-no-changed-files/target",
+		BaseBranch:             "integration-test/generated-no-changed-files/base",
+		TargetBranch:           "integration-test/generated-no-changed-files/target",
+		UseLocalFixtures:       true,
+		RenderMethod:           "repo-server-api",
+		AutoDetectFilesChanged: "false",
+	},
 	// Repo-server mode streams the fixture files directly, so this case can
 	// reproduce the manifest-only change without publishing data branches.
 	{
