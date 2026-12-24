@@ -200,19 +200,20 @@ func (a *ArgoResource) filterBySelectors(selectors []app_selector.Selector) (boo
 	}
 
 	// Get all labels directly from unstructured
-	labels, found, err := unstructured.NestedStringMap(a.Yaml.Object, "metadata", "labels")
-	if err != nil || !found || len(labels) == 0 {
-		return false, "no labels found"
+	labels, _, err := unstructured.NestedStringMap(a.Yaml.Object, "metadata", "labels")
+	if err != nil {
+		return false, "labels could not be read"
 	}
 
 	// Check each selector against the labels
 	for _, s := range selectors {
 		labelValue, exists := labels[s.Key]
-		if !exists {
+		if !exists && s.Operator == app_selector.Eq {
 			return false, "label not found"
 		}
 
-		matches := labelValue == s.Value
+		// Like in Kubernetes, '!=' also selects resources without the label
+		matches := exists && labelValue == s.Value
 		if (s.Operator == app_selector.Eq && !matches) || (s.Operator == app_selector.Ne && matches) {
 			return false, fmt.Sprintf("label does not match selector: '%s'", s.String())
 		}
