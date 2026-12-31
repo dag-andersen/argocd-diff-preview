@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/dag-andersen/argocd-diff-preview/pkg/git"
@@ -67,6 +68,36 @@ metadata:
 		assert.Len(t, files, 1)
 		assert.Contains(t, files, "test1.yaml")
 	})
+}
+
+func TestParseYamlDocumentSeparators(t *testing.T) {
+	const first = "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: first\n"
+	const second = "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: second\n"
+
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{name: "plain separator", content: first + "---\n" + second},
+		{name: "trailing space", content: first + "--- \n" + second},
+		{name: "trailing comment", content: first + "--- # second app\n" + second},
+		{name: "indented document", content: first + "---\n  " + strings.ReplaceAll(second, "\n", "\n  ")},
+		{name: "CRLF line endings", content: strings.ReplaceAll(first+"---\n"+second, "\n", "\r\n")},
+		{name: "line longer than 64 KiB", content: first + "  annotations:\n    long: " + strings.Repeat("a", 70_000) + "\n---\n" + second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			assert.NoError(t, os.WriteFile(filepath.Join(dir, "apps.yaml"), []byte(tt.content), 0o600))
+
+			var names []string
+			for _, r := range ParseYaml(dir, []string{"apps.yaml"}, git.BranchType("")) {
+				names = append(names, r.Yaml.GetName())
+			}
+			assert.Equal(t, []string{"first", "second"}, names)
+		})
+	}
 }
 
 func TestProcessYamlChunk(t *testing.T) {
