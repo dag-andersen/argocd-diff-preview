@@ -319,12 +319,16 @@ var testCases = []TestCase{
 		MaxDiffLength: "400",
 		RepoRegex:     "go.*diff-pre",
 	},
+	// Base and target are the same commit. The local chart sets a random pod
+	// annotation (rollme) on every render, so the only difference is that
+	// field, which the Application's ignoreDifferences must hide. The field is
+	// not in the default diff-ignore list, so the test fails without it.
 	{
-		Name:                       "branch-10/target-1",
-		TargetBranch:               "integration-test/branch-10/target",
-		BaseBranch:                 "integration-test/branch-10/base",
+		Name:                       "branch-24/target-1",
+		TargetBranch:               "integration-test/branch-24/target",
+		BaseBranch:                 "integration-test/branch-24/base",
 		Suffix:                     "-1",
-		FilesChanged:               "examples/ignore-differences/app.yaml",
+		FilesChanged:               "examples/ignore-differences-random-annotation/app.yaml",
 		WatchIfNoWatchPatternFound: "false",
 	},
 	{
