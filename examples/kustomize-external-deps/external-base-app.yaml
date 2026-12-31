@@ -1,0 +1,20 @@
+# Kustomize Application that uses files outside the paths listed in
+# manifest-generate-paths. Argo CD still renders it from the full repository.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kustomize-external-base
+  namespace: argocd
+  annotations:
+    argocd-diff-preview/watch-pattern: '^examples/kustomize-external-deps/.*'
+    argocd.argoproj.io/manifest-generate-paths: .
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  source:
+    repoURL: https://github.com/dag-andersen/argocd-diff-preview.git
+    targetRevision: HEAD
+    path: examples/kustomize-external-deps/apps/prod
+    kustomize: {}
