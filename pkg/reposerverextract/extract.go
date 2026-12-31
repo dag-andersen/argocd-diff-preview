@@ -1436,7 +1436,7 @@ func removeArgoCDTrackingID(manifests []unstructured.Unstructured) error {
 	return nil
 }
 
-// normalizeNamespaces uses Argo CD's DeduplicateTargetObjects to normalise
+// normalizeNamespaces uses Argo CD's NormalizeTargetObjects to normalise
 // namespaces on manifests, mirroring the same function in pkg/extract.
 func normalizeNamespaces(
 	manifests []unstructured.Unstructured,
@@ -1450,7 +1450,10 @@ func normalizeNamespaces(
 	}
 
 	provider := &resourceInfoProvider{clusterScopedByGk: clusterScopedResources}
-	deduped, conditions, err := controller.DeduplicateTargetObjects(destNamespace, ptrManifests, provider)
+	// The app instance callback is a no-op: the diff should show the rendered manifests,
+	// not tracking metadata that Argo CD's controller would add when it changes a namespace.
+	noopSetAppInstance := func(*unstructured.Unstructured) error { return nil }
+	deduped, conditions, err := controller.NormalizeTargetObjects(destNamespace, ptrManifests, provider, noopSetAppInstance)
 	if err != nil {
 		return nil, fmt.Errorf("failed to normalise namespaces: %w", err)
 	}

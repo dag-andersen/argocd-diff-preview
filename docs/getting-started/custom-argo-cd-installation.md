@@ -280,7 +280,7 @@ You can also install Argo CD from an OCI Helm chart by setting `--argocd-chart-u
 ```bash
 argocd-diff-preview \
   --argocd-chart-url=oci://ghcr.io/argoproj/argo-helm/argo-cd \
-  --argocd-chart-version=8.6.1 \
+  --argocd-chart-version=10.21.2 \
   --repo=<owner>/<repo> \
   --target-branch=<branch>
 ```
