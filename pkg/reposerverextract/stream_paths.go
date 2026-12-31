@@ -8,7 +8,6 @@ import (
 	"github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	argocdpath "github.com/argoproj/argo-cd/v3/util/app/path"
 	"github.com/dag-andersen/argocd-diff-preview/pkg/argoapplication"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Keep the checkout layout, but omit files outside a Kustomize application's
@@ -38,9 +37,9 @@ func localStreamPaths(app argoapplication.ArgoResource, source v1alpha1.Applicat
 	// Apply the same outer whitespace normalization as application selection.
 	annotation := strings.TrimSpace(app.Yaml.GetAnnotations()[v1alpha1.AnnotationKeyManifestGeneratePaths])
 	paths := argocdpath.GetSourceRefreshPaths(&v1alpha1.Application{
-		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
+		Annotations: map[string]string{
 			v1alpha1.AnnotationKeyManifestGeneratePaths: annotation,
-		}},
+		},
 	}, source)
 	if len(paths) == 0 {
 		return nil
