@@ -170,8 +170,7 @@ Each `branch-N/target[-suffix]/` directory contains expected output files (`outp
 - `target-1`: Max diff length of 10000
 - `target-2`: Max diff length of 900 (truncation test) with `--files-changed`
 
-### Branch 10-12: Special Features
-- `branch-10`: `ignoreDifferences` in Application spec with `--files-changed`
+### Branch 11-12: Special Features
 - `branch-11`: Auto-detect files changed (`--auto-detect-files-changed`); new app added
 - `branch-12/target-1`: `--auto-detect-files-changed` + `--diff-ignore=annotations`
 - `branch-12/target-2`: `--auto-detect-files-changed` + `--diff-ignore=annotations` + `--ignore-resources`
@@ -189,6 +188,11 @@ Each `branch-N/target[-suffix]/` directory contains expected output files (`outp
 - `branch-18/target`: Single-source local Helm chart whose `helm.valueFiles` reference a file OUTSIDE the chart directory via a repo-root-absolute path (`/examples/out-of-chart-values/env/values.yaml`). Regression test for `repo-server-api`: the tool must stream the whole branch folder so the out-of-chart value file is reachable, otherwise the render fails with `no such file or directory`.
 - `branch-19/target`: Kustomize resource outside the application directory via `repo-server-api`. It requires global `kustomize.buildOptions: --load-restrictor LoadRestrictionsNone` from `argocd-cm`, proving the direct repo-server request forwards that setting.
 - `branch-21/target`: Local Helm chart that gates a ServiceMonitor on the kind-level capability `monitoring.coreos.com/v1/ServiceMonitor`, via `repo-server-api` against a cluster with the ServiceMonitor CRD. The target enables it, so the diff must show the ServiceMonitor added, as a real Argo CD sync would render it.
+
+### Branch 23-24: Render Method Parity
+These cases set no `RenderMethod`, so every render method must produce the same output.
+- `branch-23/target`: Kustomize Applications with `manifest-generate-paths: .` that use a base and a component (with `ignoreMissingComponents`) outside the annotated paths. Argo CD renders Kustomize from the full repository, so the diff must show changes in both.
+- `branch-24/target-1`: `ignoreDifferences` in Application spec with `--files-changed`. Base and target are the same commit. The local chart sets a random pod annotation (`rollme`) on every render, and `ignoreDifferences` must hide it, so no changes are expected. The annotation is not in the default diff-ignore list, so the test fails if `ignoreDifferences` stops working.
 
 ## Prerequisites
 
