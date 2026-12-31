@@ -62,8 +62,14 @@ func UniqueId() string {
 
 var docSeparatorRegex = regexp.MustCompile(`(?m)^---\s*(?:#.*)?$`)
 
+// SplitRawYAMLDocuments splits at the separator lines and returns every part as it is, including empty ones.
+// Unlike SplitYAMLDocuments, it keeps indentation and trailing newlines, which are significant in YAML.
+func SplitRawYAMLDocuments(manifest string) []string {
+	return docSeparatorRegex.Split(manifest, -1)
+}
+
 func SplitYAMLDocuments(manifest string) []string {
-	documents := docSeparatorRegex.Split(manifest, -1)
+	documents := SplitRawYAMLDocuments(manifest)
 
 	// Filter out empty or whitespace-only documents
 	var result []string

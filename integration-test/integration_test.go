@@ -17,25 +17,27 @@ import (
 
 // Flags for test configuration
 var (
-	update        = flag.Bool("update", false, "update expected output files with actual output")
-	useDocker     = flag.Bool("docker", false, "use Docker instead of Go binary")
-	debug         = flag.Bool("debug", false, "enable debug mode for the tool")
-	createCluster = flag.Bool("create-cluster", false, "force creation of a new cluster (deletes existing one)")
-	renderMode    = flag.String("render-method", "", "force all tests to use a specific render mode (cli, server-api, repo-server-api)")
-	binaryPath    = flag.String("binary", "./bin/argocd-diff-preview", "path to the Go binary (relative to repo root)")
-	dockerImage   = flag.String("image", "argocd-diff-preview", "Docker image name to use")
+	update                  = flag.Bool("update", false, "update expected output files with actual output")
+	useDocker               = flag.Bool("docker", false, "use Docker instead of Go binary")
+	debug                   = flag.Bool("debug", false, "enable debug mode for the tool")
+	createCluster           = flag.Bool("create-cluster", false, "force creation of a new cluster (deletes existing one)")
+	renderMode              = flag.String("render-method", "", "force all tests to use a specific render mode (cli, server-api, repo-server-api)")
+	binaryPath              = flag.String("binary", "./bin/argocd-diff-preview", "path to the Go binary (relative to repo root)")
+	dockerImage             = flag.String("image", "argocd-diff-preview", "Docker image name to use")
+	localRepoServerFixtures = flag.Bool("local-repo-server-fixtures", false, "run only repo-server-api integration cases with checked-in fixtures")
 )
 
 // Test configuration constants
 const (
-	defaultGitHubOrg  = "dag-andersen"
-	defaultGitOpsRepo = "argocd-diff-preview"
-	defaultTimeout    = "90"
-	defaultLineCount  = "10"
-	defaultMaxDiffLen = "65536"
-	defaultTitle      = "Argo CD Diff Preview"
-	argocdNamespace   = "argocd-diff-preview"
-	clusterName       = "argocd-diff-preview"
+	defaultGitHubOrg    = "dag-andersen"
+	defaultGitOpsRepo   = "argocd-diff-preview"
+	defaultTimeout      = "90"
+	defaultLineCount    = "10"
+	defaultMaxDiffLen   = "65536"
+	defaultTitle        = "Argo CD Diff Preview"
+	argocdNamespace     = "argocd-diff-preview"
+	clusterName         = "argocd-diff-preview"
+	fixtureChartVersion = "10.20.9"
 )
 
 // TestCase defines a single integration test case
@@ -43,6 +45,7 @@ type TestCase struct {
 	Name                       string
 	TargetBranch               string
 	BaseBranch                 string
+	UseLocalFixtures           bool   // Copy the case's fixtures instead of cloning Git branches
 	Suffix                     string // Used for multiple test variations on same branch
 	LineCount                  string
 	DiffIgnore                 string
@@ -83,6 +86,67 @@ type RunDirs struct {
 
 // testCases defines all integration test cases matching the Makefile
 var testCases = []TestCase{
+	{
+		Name:                       "generated-refactor/target-1",
+		BaseBranch:                 "integration-test/generated-refactor/base",
+		TargetBranch:               "integration-test/generated-refactor/target",
+		Suffix:                     "-1",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "true",
+	},
+	{
+		Name:                       "generated-refactor-watched-change/target",
+		BaseBranch:                 "integration-test/generated-refactor-watched-change/base",
+		TargetBranch:               "integration-test/generated-refactor-watched-change/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "true",
+	},
+	// The output must report only two renders (the changed app on both branches).
+	// Rendering the identical pinned pair would leave the diff itself unchanged.
+	{
+		Name:                   "generated-no-changed-files/target",
+		BaseBranch:             "integration-test/generated-no-changed-files/base",
+		TargetBranch:           "integration-test/generated-no-changed-files/target",
+		UseLocalFixtures:       true,
+		RenderMethod:           "repo-server-api",
+		AutoDetectFilesChanged: "false",
+	},
+	// Repo-server mode streams the fixture files directly, so this case can
+	// reproduce the manifest-only change without publishing data branches.
+	{
+		Name:                       "branch-22/target",
+		BaseBranch:                 "integration-test/branch-22/base",
+		TargetBranch:               "integration-test/branch-22/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
+	{
+		Name:                       "helm-file-parameter/target",
+		BaseBranch:                 "integration-test/helm-file-parameter/base",
+		TargetBranch:               "integration-test/helm-file-parameter/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
+	{
+		Name:                       "helm-mixed-value-files/target",
+		BaseBranch:                 "integration-test/helm-mixed-value-files/base",
+		TargetBranch:               "integration-test/helm-mixed-value-files/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
+	{
+		Name:                       "helm-source-override/target",
+		BaseBranch:                 "integration-test/helm-source-override/base",
+		TargetBranch:               "integration-test/helm-source-override/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
 	{
 		Name:          "branch-1/target-1",
 		TargetBranch:  "integration-test/branch-1/target",
@@ -255,12 +319,16 @@ var testCases = []TestCase{
 		MaxDiffLength: "400",
 		RepoRegex:     "go.*diff-pre",
 	},
+	// Base and target are the same commit. The local chart sets a random pod
+	// annotation (rollme) on every render, so the only difference is that
+	// field, which the Application's ignoreDifferences must hide. The field is
+	// not in the default diff-ignore list, so the test fails without it.
 	{
-		Name:                       "branch-10/target-1",
-		TargetBranch:               "integration-test/branch-10/target",
-		BaseBranch:                 "integration-test/branch-10/base",
+		Name:                       "branch-24/target-1",
+		TargetBranch:               "integration-test/branch-24/target",
+		BaseBranch:                 "integration-test/branch-24/base",
 		Suffix:                     "-1",
-		FilesChanged:               "examples/ignore-differences/app.yaml",
+		FilesChanged:               "examples/ignore-differences-random-annotation/app.yaml",
 		WatchIfNoWatchPatternFound: "false",
 	},
 	{
@@ -385,6 +453,19 @@ var testCases = []TestCase{
 		FileRegex:                  "examples/kind-level-capabilities/.*",
 		WatchIfNoWatchPatternFound: "false",
 	},
+	// Argo CD renders Kustomize from the full repository, even when
+	// manifest-generate-paths omits a dependency. One app includes a base and
+	// the other a component (with ignoreMissingComponents) from outside the
+	// annotated paths. The target changes both.
+	// RenderMethod is intentionally unset: every render method must produce
+	// this same output, so running the suite with -render-method catches drift.
+	{
+		Name:                       "branch-23/target",
+		TargetBranch:               "integration-test/branch-23/target",
+		BaseBranch:                 "integration-test/branch-23/base",
+		FileRegex:                  "examples/kustomize-external-deps/.*",
+		WatchIfNoWatchPatternFound: "false",
+	},
 	// This test verifies that disabling cluster roles without using the API fails.
 	// When createClusterRoles: false is set but --render-method=cli is used,
 	// the tool should fail because it can't access cluster resources via CLI.
@@ -460,6 +541,19 @@ func normalizeOutput(s string) string {
 
 // TestIntegration runs all integration tests
 func TestIntegration(t *testing.T) {
+	cases := testCases
+	if *localRepoServerFixtures {
+		if *useDocker {
+			t.Fatal("the repo-server fixture tests use the local Go binary")
+		}
+		cases = slices.DeleteFunc(slices.Clone(cases), func(tc TestCase) bool {
+			return !tc.UseLocalFixtures || effectiveRenderMethod(tc) != "repo-server-api"
+		})
+		if len(cases) == 0 {
+			t.Fatal("no repo-server-api integration cases with checked-in fixtures")
+		}
+	}
+
 	// Ensure we're in the integration-test directory
 	testDir, err := os.Getwd()
 	if err != nil {
@@ -494,17 +588,20 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
-	// Order tests to minimize cluster recreations
-	shuffledCases := orderTestCases(testCases)
+	// Keep the fixture cases in declaration order for repeatable runs.
+	// The full suite still groups and shuffles cases to minimize cluster recreations.
+	if !*localRepoServerFixtures {
+		cases = orderTestCases(cases)
+	}
 
-	t.Logf("Running %d tests in optimized order", len(shuffledCases))
+	t.Logf("Running %d integration cases", len(cases))
 
 	// Track how many tests since last cluster creation
 	testsSinceClusterCreation := 0
 	currentClusterConfig := ""
 
 	// Run each test case
-	for i, tc := range shuffledCases {
+	for i, tc := range cases {
 		// Determine if this test needs cluster roles disabled:
 		// - DisableClusterRoles explicitly set, OR
 		// - Effective render mode uses the API
@@ -548,7 +645,7 @@ func TestIntegration(t *testing.T) {
 		if *useDocker {
 			runMode = "docker"
 		}
-		printToTTY(fmt.Sprintf("\n\n========== 🧪 TEST %d/%d: %s (createCluster = %v, mode = %s) ==========\n\n", i+1, len(shuffledCases), tc.Name, createCluster, runMode))
+		printToTTY(fmt.Sprintf("\n\n========== 🧪 TEST %d/%d: %s (createCluster = %v, mode = %s) ==========\n\n", i+1, len(cases), tc.Name, createCluster, runMode))
 		t.Run(tc.Name, func(t *testing.T) {
 			runTestCase(t, tc, createCluster)
 		})
@@ -683,12 +780,24 @@ func runTestCase(t *testing.T, tc TestCase, createCluster bool) {
 		t.Fatalf("Failed to copy kind config: %v", err)
 	}
 
-	// Clone the repositories to the run directory
-	if err := cloneBranch(tc.BaseBranch, runDirs.BaseBranch); err != nil {
-		t.Fatalf("Failed to clone base branch: %v", err)
-	}
-	if err := cloneBranch(tc.TargetBranch, runDirs.TargetBranch); err != nil {
-		t.Fatalf("Failed to clone target branch: %v", err)
+	if !tc.UseLocalFixtures {
+		if err := cloneBranch(tc.BaseBranch, runDirs.BaseBranch); err != nil {
+			t.Fatalf("Failed to clone base branch: %v", err)
+		}
+		if err := cloneBranch(tc.TargetBranch, runDirs.TargetBranch); err != nil {
+			t.Fatalf("Failed to clone target branch: %v", err)
+		}
+	} else {
+		fixtures := filepath.Join("fixture", getBranchDir(tc))
+		base := filepath.Join(fixtures, "base")
+		for _, dst := range []string{runDirs.BaseBranch, runDirs.TargetBranch} {
+			if err := copyDir(base, dst); err != nil {
+				t.Fatalf("Failed to copy base fixture: %v", err)
+			}
+		}
+		if err := copyDir(filepath.Join(fixtures, "target"), runDirs.TargetBranch); err != nil {
+			t.Fatalf("Failed to overlay target fixture: %v", err)
+		}
 	}
 
 	// Run the tool
@@ -1077,6 +1186,9 @@ func buildArgs(tc TestCase, createCluster bool, runDirs RunDirs, repoRoot string
 		"--keep-cluster-alive",
 		"--disable-client-throttling",
 	}
+	if *localRepoServerFixtures {
+		args = append(args, "--argocd-chart-version", fixtureChartVersion)
+	}
 	if tc.RepoRegex != "" {
 		args = append(args, "--repo-regex", tc.RepoRegex)
 	} else {
@@ -1186,18 +1298,17 @@ func getMaxDiffLength(tc TestCase) string {
 	return defaultMaxDiffLen
 }
 
-// getExpectedDir returns the directory containing expected output files
-func getExpectedDir(tc TestCase) string {
+func getBranchDir(tc TestCase) string {
 	// Extract branch name from target branch (e.g., "integration-test/branch-1/target" -> "branch-1")
-	parts := strings.Split(tc.TargetBranch, "/")
-	branchName := parts[1] // "branch-1", "branch-2", etc.
+	return strings.Split(tc.TargetBranch, "/")[1]
+}
 
-	// Build the expected directory path (relative to integration-test/ folder)
-	suffix := tc.Suffix
-	if suffix == "" {
-		suffix = ""
+// getExpectedDir returns the directory containing expected output files.
+func getExpectedDir(tc TestCase) string {
+	if tc.UseLocalFixtures {
+		return filepath.Join("expected", getBranchDir(tc)+tc.Suffix)
 	}
-	return filepath.Join(branchName, "target"+suffix)
+	return filepath.Join(getBranchDir(tc), "target"+tc.Suffix)
 }
 
 // compareOutput compares actual output with expected output

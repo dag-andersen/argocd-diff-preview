@@ -1,13 +1,13 @@
 package fileparsing
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/dag-andersen/argocd-diff-preview/pkg/git"
+	"github.com/dag-andersen/argocd-diff-preview/pkg/utils"
 	"github.com/rs/zerolog/log"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
@@ -72,42 +72,14 @@ func ParseYaml(dir string, files []string, branch git.BranchType) []Resource {
 	for _, file := range files {
 		log.Debug().Msgf("In dir '%s' found yaml file: %s", dir, file)
 
-		// Open and read file
-		f, err := os.Open(filepath.Join(dir, file))
+		content, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {
-			log.Warn().Err(err).Msgf("⚠️ Failed to open file '%s'", file)
+			log.Warn().Err(err).Msgf("⚠️ Failed to read file '%s'", file)
 			continue
 		}
-		defer func() {
-			if err := f.Close(); err != nil {
-				log.Warn().Err(err).Msgf("⚠️ Failed to close file '%s'", file)
-			}
-		}()
 
-		// Read file line by line and split on "---"
-		var currentChunk strings.Builder
-		scanner := bufio.NewScanner(f)
-
-		for scanner.Scan() {
-			line := scanner.Text()
-
-			if line == "---" {
-				// Process the current chunk if it's not empty
-				if currentChunk.Len() > 0 {
-					if resource, ok := processYamlChunk(file, currentChunk.String(), branch); ok {
-						resources = append(resources, *resource)
-					}
-				}
-				currentChunk.Reset()
-			} else {
-				currentChunk.WriteString(line)
-				currentChunk.WriteString("\n")
-			}
-		}
-
-		// Process the last chunk
-		if currentChunk.Len() > 0 {
-			if resource, ok := processYamlChunk(file, currentChunk.String(), branch); ok {
+		for _, doc := range utils.SplitRawYAMLDocuments(string(content)) {
+			if resource, ok := processYamlChunk(file, doc, branch); ok {
 				resources = append(resources, *resource)
 			}
 		}

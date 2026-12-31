@@ -141,11 +141,6 @@ func RenderApplicationsFromBothBranchesWithAppOfApps(
 ) ([]extract.ExtractedApp, []extract.ExtractedApp, time.Duration, error) {
 	startTime := time.Now()
 
-	branchFolderByType := map[git.BranchType]string{
-		git.Base:   baseBranch.FolderName(),
-		git.Target: targetBranch.FolderName(),
-	}
-
 	branchByType := map[git.BranchType]*git.Branch{
 		git.Base:   baseBranch,
 		git.Target: targetBranch,
@@ -367,7 +362,7 @@ func RenderApplicationsFromBothBranchesWithAppOfApps(
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(remainingTime())*time.Second)
 			defer cancel()
 
-			manifests, childApps, err := renderAppWithChildDiscovery(ctx, repoClient, argocd, item.app, branchFolderByType, branchByType, clusterScopedResources, creds, &repoSelector, argocd.Namespace, tempFolder, item.depth, kubeVersion, apiVersions, kustomizeBuildOptions, redirectRevisions)
+			manifests, childApps, err := renderAppWithChildDiscovery(ctx, repoClient, argocd, item.app, branchByType, clusterScopedResources, creds, &repoSelector, argocd.Namespace, tempFolder, item.depth, kubeVersion, apiVersions, kustomizeBuildOptions, redirectRevisions)
 			if err != nil {
 				results <- renderResult{err: fmt.Errorf("failed to render app %s: %w", item.app.GetLongName(), err)}
 				return
@@ -447,7 +442,6 @@ func renderAppWithChildDiscovery(
 	repoClient *reposerver.Client,
 	argocd *argocdPkg.ArgoCDInstallation,
 	app argoapplication.ArgoResource,
-	branchFolderByType map[git.BranchType]string,
 	branchByType map[git.BranchType]*git.Branch,
 	clusterScopedResources map[schema.GroupKind]bool,
 	creds *RepoCreds,
@@ -460,7 +454,7 @@ func renderAppWithChildDiscovery(
 	kustomizeBuildOptions string,
 	redirectRevisions []string,
 ) ([]unstructured.Unstructured, []argoapplication.ArgoResource, error) {
-	allManifests, err := renderApp(ctx, repoClient, app, branchFolderByType, clusterScopedResources, creds, repoSelector, kubeVersion, apiVersions, kustomizeBuildOptions, helmChartPuller{})
+	allManifests, err := renderApp(ctx, repoClient, app, branchByType, clusterScopedResources, creds, repoSelector, kubeVersion, apiVersions, kustomizeBuildOptions, helmChartPuller{})
 	if err != nil {
 		return nil, nil, err
 	}

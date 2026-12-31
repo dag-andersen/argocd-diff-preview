@@ -189,6 +189,76 @@ metadata:
 			},
 			want: false,
 		},
+		{
+			name: "not equals operator with missing label",
+			yaml: `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: test-app
+  labels:
+    other: value`,
+			selectors: []app_selector.Selector{
+				{Key: "app", Value: "test", Operator: app_selector.Ne},
+			},
+			want: true,
+		},
+		{
+			name: "not equals operator with no labels",
+			yaml: `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: test-app`,
+			selectors: []app_selector.Selector{
+				{Key: "app", Value: "test", Operator: app_selector.Ne},
+			},
+			want: true,
+		},
+		{
+			name: "not equals operator with empty value and missing label",
+			yaml: `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: test-app
+  labels:
+    other: value`,
+			selectors: []app_selector.Selector{
+				{Key: "app", Value: "", Operator: app_selector.Ne},
+			},
+			want: true,
+		},
+		{
+			name: "not equals operator with missing label and non-matching equals",
+			yaml: `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: test-app
+  labels:
+    other: value`,
+			selectors: []app_selector.Selector{
+				{Key: "app", Value: "test", Operator: app_selector.Ne},
+				{Key: "other", Value: "something-else", Operator: app_selector.Eq},
+			},
+			want: false,
+		},
+		{
+			name: "not equals operator with missing label and matching equals",
+			yaml: `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: test-app
+  labels:
+    other: value`,
+			selectors: []app_selector.Selector{
+				{Key: "app", Value: "test", Operator: app_selector.Ne},
+				{Key: "other", Value: "value", Operator: app_selector.Eq},
+			},
+			want: true,
+		},
 	}
 
 	for _, tt := range tests {

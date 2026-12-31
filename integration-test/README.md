@@ -170,8 +170,7 @@ Each `branch-N/target[-suffix]/` directory contains expected output files (`outp
 - `target-1`: Max diff length of 10000
 - `target-2`: Max diff length of 900 (truncation test) with `--files-changed`
 
-### Branch 10-12: Special Features
-- `branch-10`: `ignoreDifferences` in Application spec with `--files-changed`
+### Branch 11-12: Special Features
 - `branch-11`: Auto-detect files changed (`--auto-detect-files-changed`); new app added
 - `branch-12/target-1`: `--auto-detect-files-changed` + `--diff-ignore=annotations`
 - `branch-12/target-2`: `--auto-detect-files-changed` + `--diff-ignore=annotations` + `--ignore-resources`
@@ -189,6 +188,11 @@ Each `branch-N/target[-suffix]/` directory contains expected output files (`outp
 - `branch-18/target`: Single-source local Helm chart whose `helm.valueFiles` reference a file OUTSIDE the chart directory via a repo-root-absolute path (`/examples/out-of-chart-values/env/values.yaml`). Regression test for `repo-server-api`: the tool must stream the whole branch folder so the out-of-chart value file is reachable, otherwise the render fails with `no such file or directory`.
 - `branch-19/target`: Kustomize resource outside the application directory via `repo-server-api`. It requires global `kustomize.buildOptions: --load-restrictor LoadRestrictionsNone` from `argocd-cm`, proving the direct repo-server request forwards that setting.
 - `branch-21/target`: Local Helm chart that gates a ServiceMonitor on the kind-level capability `monitoring.coreos.com/v1/ServiceMonitor`, via `repo-server-api` against a cluster with the ServiceMonitor CRD. The target enables it, so the diff must show the ServiceMonitor added, as a real Argo CD sync would render it.
+
+### Branch 23-24: Render Method Parity
+These cases set no `RenderMethod`, so every render method must produce the same output.
+- `branch-23/target`: Kustomize Applications with `manifest-generate-paths: .` that use a base and a component (with `ignoreMissingComponents`) outside the annotated paths. Argo CD renders Kustomize from the full repository, so the diff must show changes in both.
+- `branch-24/target-1`: `ignoreDifferences` in Application spec with `--files-changed`. Base and target are the same commit. The local chart sets a random pod annotation (`rollme`) on every render, and `ignoreDifferences` must hide it, so no changes are expected. The annotation is not in the default diff-ignore list, so the test fails if `ignoreDifferences` stops working.
 
 ## Prerequisites
 
@@ -219,6 +223,7 @@ type TestCase struct {
     Name                       string // Test name (e.g., "branch-1/target-1")
     TargetBranch               string // Git branch for target state
     BaseBranch                 string // Git branch for base state
+    UseLocalFixtures           bool   // Copy the case's fixtures instead of cloning Git branches
     Suffix                     string // Suffix for multiple tests on same branch
 
     // Tool options
@@ -249,6 +254,20 @@ type TestCase struct {
 ```
 
 `RenderMethod` on a test case overrides the global `-render-method` flag for that specific test, allowing individual tests to pin a render mode regardless of how the suite is invoked.
+
+### Local fixtures
+
+For cases that use `repo-server-api` to render from local files, set `UseLocalFixtures: true` to keep the inputs next to the expected outputs. For example:
+
+```text
+branch-22/
+  fixtures/
+    base/     # Complete base input
+    target/   # New or changed files, relative to base
+  target/     # Expected output.md and output.html
+```
+
+The runner copies `fixtures/base` into both checkouts and overlays `fixtures/target` onto the target checkout. The overlay supports additions and replacements, not deletions. The branch names identify the inputs to the tool and the case directory, but no Git branches are cloned or need to be published. Cases that need Argo CD to fetch their sources from Git should use the branch-backed setup instead.
 
 ## RBAC Configuration Handling
 

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -79,9 +80,9 @@ func RenderApplicationsFromBothBranches(
 ) ([]extract.ExtractedApp, []extract.ExtractedApp, time.Duration, error) {
 	startTime := time.Now()
 
-	branchFolderByType := map[git.BranchType]string{
-		git.Base:   baseBranch.FolderName(),
-		git.Target: targetBranch.FolderName(),
+	branchByType := map[git.BranchType]*git.Branch{
+		git.Base:   baseBranch,
+		git.Target: targetBranch,
 	}
 
 	log.Info().Msgf("📌 Final number of Applications planned to be rendered via repo server: [Base: %d], [Target: %d]",
@@ -200,7 +201,7 @@ func RenderApplicationsFromBothBranches(
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(remainingTime())*time.Second)
 			defer cancel()
 
-			manifests, err := renderApp(ctx, repoClient, app, branchFolderByType, clusterScopedResources, creds, &repoSelector, kubeVersion, apiVersions, kustomizeBuildOptions, helmChartPuller{})
+			manifests, err := renderApp(ctx, repoClient, app, branchByType, clusterScopedResources, creds, &repoSelector, kubeVersion, apiVersions, kustomizeBuildOptions, helmChartPuller{})
 			if err != nil {
 				results <- result{err: fmt.Errorf("failed to render app %s: %w", app.GetLongName(), err)}
 				return
@@ -271,7 +272,7 @@ func renderApp(
 	ctx context.Context,
 	repoClient *reposerver.Client,
 	app argoapplication.ArgoResource,
-	branchFolderByType map[git.BranchType]string,
+	branchByType map[git.BranchType]*git.Branch,
 	clusterScopedResources map[schema.GroupKind]bool,
 	creds *RepoCreds,
 	repoSelector *repository.Selector,
@@ -280,10 +281,11 @@ func renderApp(
 	kustomizeBuildOptions string,
 	puller chartPuller,
 ) ([]unstructured.Unstructured, error) {
-	branchFolder, ok := branchFolderByType[app.Branch]
-	if !ok {
+	branch, ok := branchByType[app.Branch]
+	if !ok || branch == nil {
 		return nil, fmt.Errorf("unknown branch type: %s", app.Branch)
 	}
+	branchFolder := branch.FolderName()
 
 	contentSources, refSources, hasMultipleSources, err := splitSources(app)
 	if err != nil {
@@ -302,6 +304,7 @@ func renderApp(
 			creds,
 			manifestRequestRenderContext{
 				repoSelector:          repoSelector,
+				branch:                branch.Name,
 				kubeVersion:           kubeVersion,
 				apiVersions:           apiVersions,
 				kustomizeBuildOptions: kustomizeBuildOptions,
@@ -535,8 +538,12 @@ func splitSources(app argoapplication.ArgoResource) (
 // strings or slices can be accidentally swapped at call sites.
 type manifestRequestRenderContext struct {
 	repoSelector *repository.Selector
-	kubeVersion  string
-	apiVersions  []string
+	// branch is the revision that PR repo sources were redirected to (see
+	// argoapplication.PatchApplication), which is what the local branch folder
+	// holds. Empty skips the revision check.
+	branch      string
+	kubeVersion string
+	apiVersions []string
 	// kustomizeBuildOptions holds the global `kustomize.buildOptions` value
 	// from argocd-cm. Argo CD's API server passes it to the repo server on
 	// every request; the repo server never reads the ConfigMap itself.
@@ -620,15 +627,16 @@ func buildManifestRequestForSource(
 		// repository than the PR repo. Those files are not checked out
 		// locally, so we cannot stream them. Fall back to the remote
 		// GenerateManifest RPC and let the repo server fetch them itself.
-		if !renderContext.repoSelector.Matches(primarySource.RepoURL) {
+		if !renderContext.isLocalSource(primarySource) {
 			log.Debug().
 				Str("App", app.GetLongName()).
 				Str("sourceRepoURL", primarySource.RepoURL).
+				Str("targetRevision", primarySource.TargetRevision).
 				Str("prRepo", renderContext.repoSelector.String()).
-				Msg("Source repoURL does not match PR repo - using remote RPC")
+				Msg("Source is not in the local branch folder (other repo or revision) - using remote RPC")
 			return newManifestRequest(&primarySource), "", nil, nil
 		}
-		streamDir, cleanup, err := buildStreamDirForLocalSource(branchFolder, primarySource)
+		streamDir, cleanup, err := buildStreamDirForLocalSource(branchFolder, primarySource, app.Id)
 		if err != nil {
 			if isLocalSourceMissing(err) {
 				log.Warn().
@@ -674,7 +682,7 @@ func buildManifestRequestForSource(
 	// RPC and populate RefSources so the repo server fetches the ref content
 	// from its own git cache.
 	if primarySource.Chart != "" {
-		if renderContext.puller != nil && !hasExternalRefSource(refSources, renderContext.repoSelector) {
+		if renderContext.puller != nil && !hasExternalRefSource(refSources, renderContext) {
 			if available, reason := localRefSourcesAvailable(branchFolder, primarySource, refSources); !available {
 				log.Warn().
 					Str("App", app.GetLongName()).
@@ -701,7 +709,7 @@ func buildManifestRequestForSource(
 	// The same applies when a ref source lives outside the PR repository. Copying
 	// the local branch folder into .refs would provide the wrong repository
 	// content, especially for ref-only sources whose Path is empty.
-	if !renderContext.repoSelector.Matches(primarySource.RepoURL) || hasExternalRefSource(refSources, renderContext.repoSelector) {
+	if !renderContext.isLocalSource(primarySource) || hasExternalRefSource(refSources, renderContext) {
 		log.Debug().
 			Str("App", app.GetLongName()).
 			Str("sourceRepoURL", primarySource.RepoURL).
@@ -751,6 +759,10 @@ func buildManifestRequestForSource(
 	if err := copyDir(srcContentDir, dstContentDir); err != nil {
 		cleanup()
 		return nil, "", nil, fmt.Errorf("failed to copy content source dir %q: %w", srcContentDir, err)
+	}
+	if err := stageOutOfChartHelmInputs(branchFolder, tempDir, primarySource); err != nil {
+		cleanup()
+		return nil, "", nil, err
 	}
 
 	// Copy only the ref files used by this content source into
@@ -839,15 +851,15 @@ func buildRemoteChartLocalRefsRequest(
 	return newManifestRequest(&rewrittenSource), tempDir, cleanup, nil
 }
 
-// stageRefSources stages only the Helm value files and file parameters that
-// reference another source. A ref source with an empty Path still resolves
-// paths from the repository root, but unrelated repository files are not
-// copied into the streamed archive.
+// stageRefSources stages referenced Helm files from the repository root,
+// regardless of the ref source's Path. Dynamic paths need the checkout tree
+// because their filenames are only known at render time.
 func stageRefSources(tempDir, branchFolder string, refSources []v1alpha1.ApplicationSource, primarySource v1alpha1.ApplicationSource) (map[string]string, error) {
 	refDirs := make(map[string]string, len(refSources))
-	refsByName := make(map[string]v1alpha1.ApplicationSource, len(refSources))
 	for _, ref := range refSources {
-		refsByName[ref.Ref] = ref
+		if !filepath.IsLocal(ref.Ref) || ref.Ref == "." || filepath.Base(ref.Ref) != ref.Ref {
+			return nil, fmt.Errorf("invalid ref name %q", ref.Ref)
+		}
 		refDirs[ref.Ref] = filepath.Join(tempDir, ".refs", ref.Ref)
 	}
 	if primarySource.Helm == nil {
@@ -865,8 +877,14 @@ func stageRefSources(tempDir, branchFolder string, refSources []v1alpha1.Applica
 	for _, fileParameter := range primarySource.Helm.FileParameters {
 		refPaths = append(refPaths, refPathToStage{path: fileParameter.Path})
 	}
+	dynamicRefs := map[string]struct{}{}
+	for _, ref := range refPaths {
+		if name, path, ok := splitRefPath(ref.path); ok && isDynamicRefPath(path) {
+			dynamicRefs[name] = struct{}{}
+		}
+	}
 	stagedFiles := map[string]struct{}{}
-	fullyStagedRefs := map[string]struct{}{}
+	var checkout *os.Root
 	for _, refPathToStage := range refPaths {
 		refValuePath := refPathToStage.path
 		refName, refPath, ok := splitRefPath(refValuePath)
@@ -876,61 +894,125 @@ func stageRefSources(tempDir, branchFolder string, refSources []v1alpha1.Applica
 			}
 			continue
 		}
-		ref, found := refsByName[refName]
+		_, found := refDirs[refName]
 		if !found {
 			return nil, fmt.Errorf("ref path %q references unknown ref %q", refValuePath, refName)
 		}
-		if _, staged := fullyStagedRefs[refName]; staged {
-			continue
-		}
-
-		refRoot := localRefSourceRoot(branchFolder, ref)
-		// Argo CD expands variables in ref paths during rendering. Keep the
-		// existing full-ref behavior for dynamic paths because their final file
-		// name is not known while staging.
-		if strings.Contains(refPath, "$") {
-			if err := copyDir(refRoot, refDirs[refName]); err != nil {
-				return nil, fmt.Errorf("failed to stage dynamic ref source %q: %w", refName, err)
+		if checkout == nil {
+			var err error
+			checkout, err = os.OpenRoot(branchFolder)
+			if err != nil {
+				return nil, fmt.Errorf("failed to open ref repository: %w", err)
 			}
-			fullyStagedRefs[refName] = struct{}{}
+			defer func() {
+				if err := checkout.Close(); err != nil {
+					log.Warn().Err(err).Msg("Failed to close ref repository")
+				}
+			}()
+		}
+
+		if isDynamicRefPath(refPath) {
 			continue
 		}
 
-		srcFile, relPath, err := resolveRefFilePath(refRoot, refPath)
+		relPath, err := resolveRefFilePath(refPath)
 		if err != nil {
 			return nil, fmt.Errorf("invalid ref path %q for source %q: %w", refValuePath, refName, err)
 		}
-		if _, err := os.Stat(srcFile); err != nil {
+		info, err := checkout.Stat(relPath)
+		if err != nil {
 			if refPathToStage.ignoreIfMissing && errors.Is(err, os.ErrNotExist) {
 				continue
 			}
 			return nil, fmt.Errorf("failed to inspect ref path %q from source %q: %w", refValuePath, refName, err)
 		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("ref path %q from source %q is not a regular file", refValuePath, refName)
+		}
+		// A dynamic ref stages the tree once, including its static files.
+		if _, dynamic := dynamicRefs[refName]; dynamic {
+			continue
+		}
 		stagingKey := refName + "\x00" + relPath
 		if _, staged := stagedFiles[stagingKey]; staged {
 			continue
 		}
-		if err := copyFile(srcFile, filepath.Join(refDirs[refName], relPath)); err != nil {
+		if err := copyRefFile(checkout, relPath, filepath.Join(refDirs[refName], relPath)); err != nil {
 			return nil, fmt.Errorf("failed to stage ref path %q from source %q: %w", refValuePath, refName, err)
 		}
 		stagedFiles[stagingKey] = struct{}{}
 	}
+	for refName := range dynamicRefs {
+		if err := copyRefTree(checkout, refDirs[refName]); err != nil {
+			return nil, fmt.Errorf("failed to stage dynamic ref source %q: %w", refName, err)
+		}
+	}
 	return refDirs, nil
 }
 
-func resolveRefFilePath(refRoot, refPath string) (string, string, error) {
-	if filepath.IsAbs(refPath) {
-		return "", "", errors.New("absolute paths are not allowed")
-	}
-	srcFile := filepath.Join(refRoot, refPath)
-	relPath, err := filepath.Rel(refRoot, srcFile)
+func isDynamicRefPath(path string) bool {
+	return strings.Contains(path, "$")
+}
+
+// copyRefTree keeps usable checkout-local links as links instead of following
+// them. Unrelated missing or out-of-checkout targets are not staged.
+func copyRefTree(checkout *os.Root, dst string) error {
+	return fs.WalkDir(checkout.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Name() == ".git" {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel := filepath.FromSlash(path)
+		target := filepath.Join(dst, rel)
+		switch {
+		case entry.IsDir():
+			return os.MkdirAll(target, 0o755)
+		case entry.Type()&os.ModeSymlink != 0:
+			if _, err := checkout.Stat(rel); err != nil {
+				return nil
+			}
+			link, err := checkout.Readlink(rel)
+			if err != nil {
+				return err
+			}
+			if filepath.IsAbs(link) || !filepath.IsLocal(filepath.Join(filepath.Dir(rel), link)) {
+				return nil
+			}
+			return os.Symlink(link, target)
+		case entry.Type().IsRegular():
+			return copyRefFile(checkout, rel, target)
+		default:
+			return nil
+		}
+	})
+}
+
+func copyRefFile(checkout *os.Root, src, dst string) (err error) {
+	r, err := checkout.Open(src)
 	if err != nil {
-		return "", "", err
+		return err
 	}
-	if relPath == ".." || strings.HasPrefix(relPath, ".."+string(os.PathSeparator)) {
-		return "", "", errors.New("path escapes the ref source root")
+	defer func() {
+		if cerr := r.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
+	return writeStagedFile(r, dst)
+}
+
+func resolveRefFilePath(refPath string) (string, error) {
+	if filepath.IsAbs(refPath) {
+		return "", errors.New("absolute paths are not allowed")
 	}
-	return srcFile, relPath, nil
+	if !filepath.IsLocal(refPath) {
+		return "", errors.New("path escapes the ref source root")
+	}
+	return filepath.Clean(refPath), nil
 }
 
 // rewriteRefValueFiles returns a copy of source whose Helm $ref paths are
@@ -991,7 +1073,7 @@ func rewriteRefValueFiles(
 	return source, nil
 }
 
-func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.ApplicationSource) (streamDir string, cleanup func(), err error) {
+func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.ApplicationSource, appName string) (streamDir string, cleanup func(), err error) {
 	if source.Path == "" {
 		return branchFolder, nil, nil
 	}
@@ -1000,26 +1082,111 @@ func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.Applicati
 	if _, err := os.Stat(sourceDir); err != nil {
 		return "", nil, fmt.Errorf("failed to inspect source dir %q: %w", sourceDir, err)
 	}
-	if isLocalHelmChart(sourceDir) && !isKustomizeSource(sourceDir) && !hasOutOfChartValueFile(branchFolder, sourceDir, source) {
+	// The repo server applies these overrides before rendering. Do not narrow
+	// the stream based only on the unmerged application source.
+	if hasSourceOverrides(sourceDir, appName) {
+		return branchFolder, nil, nil
+	}
+	if isLocalHelmChart(sourceDir) && !isKustomizeSource(sourceDir) && !hasOutOfChartHelmInput(branchFolder, sourceDir, source) {
 		return sourceDir, nil, nil
 	}
 
 	return branchFolder, nil, nil
 }
 
-// hasOutOfChartValueFile reports whether any of the source's Helm valueFiles
+func hasSourceOverrides(sourceDir, appName string) bool {
+	_, err := os.Lstat(filepath.Join(sourceDir, ".argocd-source.yaml"))
+	if !errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if appName == "" {
+		return false
+	}
+	_, err = os.Lstat(filepath.Join(sourceDir, ".argocd-source-"+appName+".yaml"))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// stageOutOfChartHelmInputs keeps explicitly named checkout files reachable
+// when a local chart is staged alongside refs. The chart itself was already
+// copied, and ref paths are handled separately by stageRefSources.
+func stageOutOfChartHelmInputs(branchFolder, streamDir string, source v1alpha1.ApplicationSource) error {
+	var checkout *os.Root
+	for _, inputPath := range helmInputPaths(source) {
+		if inputPath == "" || strings.HasPrefix(inputPath, "$") {
+			continue
+		}
+		if u, err := url.Parse(inputPath); err == nil && u.Scheme != "" {
+			continue
+		}
+		rel := filepath.Join(source.Path, inputPath)
+		if filepath.IsAbs(inputPath) {
+			rel = filepath.Clean(strings.TrimLeft(inputPath, string(os.PathSeparator)))
+		}
+		// Out-of-repository paths and missing files remain for the renderer to
+		// reject or ignore. Do not copy from outside the checkout.
+		if !filepath.IsLocal(rel) || rel == ".git" || strings.HasPrefix(rel, ".git"+string(os.PathSeparator)) {
+			continue
+		}
+		chartRelative, err := filepath.Rel(filepath.Clean(source.Path), rel)
+		if err != nil {
+			return err
+		}
+		if filepath.IsLocal(chartRelative) {
+			continue
+		}
+		if checkout == nil {
+			checkout, err = os.OpenRoot(branchFolder)
+			if err != nil {
+				return fmt.Errorf("failed to open Helm source checkout: %w", err)
+			}
+			defer func() {
+				if err := checkout.Close(); err != nil {
+					log.Warn().Err(err).Msg("Failed to close Helm source checkout")
+				}
+			}()
+		}
+		info, err := checkout.Stat(rel)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("failed to inspect Helm input %q: %w", inputPath, err)
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := copyRefFile(checkout, rel, filepath.Join(streamDir, rel)); err != nil {
+			return fmt.Errorf("failed to stage Helm input %q: %w", inputPath, err)
+		}
+	}
+	return nil
+}
+
+func helmInputPaths(source v1alpha1.ApplicationSource) []string {
+	if source.Helm == nil {
+		return nil
+	}
+	paths := make([]string, 0, len(source.Helm.ValueFiles)+len(source.Helm.FileParameters))
+	paths = append(paths, source.Helm.ValueFiles...)
+	for _, param := range source.Helm.FileParameters {
+		paths = append(paths, param.Path)
+	}
+	return paths
+}
+
+// hasOutOfChartHelmInput reports whether a Helm value file or file parameter
 // resolves to a path outside the chart directory (sourceDir). Argo CD resolves
 // a leading-slash value file relative to the repository root and a relative
 // value file relative to the chart (app) directory, so a value file can escape
 // the chart directory either via an absolute "/path" or a relative "../path".
 //
-// When a value file lives outside the chart directory, narrowing the repo
+// When an input file lives outside the chart directory, narrowing the repo
 // server stream to only the chart directory would drop that file from the
 // tarball and the render would fail with "no such file or directory". In that
 // case the caller must keep streaming the whole branch folder so the
 // out-of-chart value files remain reachable. URL value files (e.g. https://…)
 // are remote and never force the branch root.
-func hasOutOfChartValueFile(branchFolder, sourceDir string, source v1alpha1.ApplicationSource) bool {
+func hasOutOfChartHelmInput(branchFolder, sourceDir string, source v1alpha1.ApplicationSource) bool {
 	if source.Helm == nil {
 		return false
 	}
@@ -1032,32 +1199,32 @@ func hasOutOfChartValueFile(branchFolder, sourceDir string, source v1alpha1.Appl
 	}
 	chartRoot := absSourceDir + string(os.PathSeparator)
 
-	for _, vf := range source.Helm.ValueFiles {
-		if vf == "" {
+	for _, inputPath := range helmInputPaths(source) {
+		if inputPath == "" {
 			continue
 		}
-		// Skip $ref value files - this function is only reached on the fast
+		// Skip $ref paths - this function is only reached on the fast
 		// path where there are no ref sources, but be defensive.
-		if strings.HasPrefix(vf, "$") {
+		if strings.HasPrefix(inputPath, "$") {
 			continue
 		}
-		// Skip remote URL value files (e.g. https://...). A URL has a scheme
+		// Skip remote URLs (e.g. https://...). A URL has a scheme
 		// and is fetched by the repo server, not read from the tarball.
-		if u, parseErr := url.Parse(vf); parseErr == nil && u.Scheme != "" {
+		if u, parseErr := url.Parse(inputPath); parseErr == nil && u.Scheme != "" {
 			continue
 		}
 
 		var resolved string
-		if filepath.IsAbs(vf) {
+		if filepath.IsAbs(inputPath) {
 			// Leading-slash value files are resolved relative to the repo root.
 			abs, absErr := filepath.Abs(branchFolder)
 			if absErr != nil {
 				return true
 			}
-			resolved = filepath.Join(abs, vf)
+			resolved = filepath.Join(abs, inputPath)
 		} else {
 			// Relative value files are resolved relative to the chart directory.
-			resolved = filepath.Join(absSourceDir, vf)
+			resolved = filepath.Join(absSourceDir, inputPath)
 		}
 
 		if resolved != absSourceDir && !strings.HasPrefix(resolved+string(os.PathSeparator), chartRoot) {
@@ -1114,9 +1281,21 @@ func buildRefSourcesMap(refSources []v1alpha1.ApplicationSource, creds *RepoCred
 	return refSourcesMap
 }
 
-func hasExternalRefSource(refSources []v1alpha1.ApplicationSource, repoSelector *repository.Selector) bool {
+// isLocalSource reports whether a source's files are in the local branch
+// folder: it is in the PR repo and points at the branch being rendered. A PR
+// repo source whose targetRevision was not redirected (it is not in
+// --redirect-target-revisions, e.g. an app pinned to a commit) points at a
+// revision the checkout does not hold, so the repo server must fetch it.
+func (c manifestRequestRenderContext) isLocalSource(source v1alpha1.ApplicationSource) bool {
+	if !c.repoSelector.Matches(source.RepoURL) {
+		return false
+	}
+	return c.branch == "" || source.TargetRevision == c.branch
+}
+
+func hasExternalRefSource(refSources []v1alpha1.ApplicationSource, renderContext manifestRequestRenderContext) bool {
 	for _, ref := range refSources {
-		if !repoSelector.Matches(ref.RepoURL) {
+		if !renderContext.isLocalSource(ref) {
 			return true
 		}
 	}
@@ -1170,9 +1349,6 @@ func copyDir(src, dst string) error {
 
 // copyFile copies a single file from src to dst, creating parent directories.
 func copyFile(src, dst string) (err error) {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
 	r, err := os.Open(src)
 	if err != nil {
 		return err
@@ -1182,6 +1358,13 @@ func copyFile(src, dst string) (err error) {
 			err = cerr
 		}
 	}()
+	return writeStagedFile(r, dst)
+}
+
+func writeStagedFile(r io.Reader, dst string) (err error) {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
 	w, err := os.Create(dst)
 	if err != nil {
 		return err
@@ -1254,7 +1437,7 @@ func removeArgoCDTrackingID(manifests []unstructured.Unstructured) error {
 	return nil
 }
 
-// normalizeNamespaces uses Argo CD's DeduplicateTargetObjects to normalise
+// normalizeNamespaces uses Argo CD's NormalizeTargetObjects to normalise
 // namespaces on manifests, mirroring the same function in pkg/extract.
 func normalizeNamespaces(
 	manifests []unstructured.Unstructured,
@@ -1268,7 +1451,10 @@ func normalizeNamespaces(
 	}
 
 	provider := &resourceInfoProvider{clusterScopedByGk: clusterScopedResources}
-	deduped, conditions, err := controller.DeduplicateTargetObjects(destNamespace, ptrManifests, provider)
+	// The app instance callback is a no-op: the diff should show the rendered manifests,
+	// not tracking metadata that Argo CD's controller would add when it changes a namespace.
+	noopSetAppInstance := func(*unstructured.Unstructured) error { return nil }
+	deduped, conditions, err := controller.NormalizeTargetObjects(destNamespace, ptrManifests, provider, noopSetAppInstance)
 	if err != nil {
 		return nil, fmt.Errorf("failed to normalise namespaces: %w", err)
 	}

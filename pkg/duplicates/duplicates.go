@@ -1,23 +1,37 @@
 package duplicates
 
 import (
+	"strings"
+
 	"github.com/dag-andersen/argocd-diff-preview/pkg/argoapplication"
 	"github.com/rs/zerolog/log"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 )
 
-// RemoveIdenticalCopiesBetweenBranches finds and filters out duplicate applications between base and target branches
+// RemoveIdenticalCopiesBetweenBranches filters exact duplicates. ApplicationSet
+// children are left to FilterUnchangedGeneratedApps, which checks their watches.
 func RemoveIdenticalCopiesBetweenBranches(baseApps, targetApps *argoapplication.ArgoSelection) (*argoapplication.ArgoSelection, *argoapplication.ArgoSelection) {
 	// Find duplicates
 	var duplicateYaml []*unstructured.Unstructured
 	for _, baseApp := range baseApps.SelectedApps {
+		if baseApp.AppSetGenerated {
+			continue
+		}
 		for _, targetApp := range targetApps.SelectedApps {
+			if targetApp.AppSetGenerated {
+				continue
+			}
 			if baseApp.Id == targetApp.Id && yamlEqual(baseApp.Yaml, targetApp.Yaml) {
 				if shouldAlwaysRender(baseApp, targetApp) {
 					log.Debug().
 						Str(baseApp.Kind.ShortName(), baseApp.Name).
 						Msgf("Keeping application because `%s=%s`", argoapplication.AnnotationRender, argoapplication.RenderAlways)
+					break
+				}
+				if hasTemplatePatch(baseApp) {
+					log.Debug().Str(baseApp.Kind.ShortName(), baseApp.Name).
+						Msg("Keeping ApplicationSet until Argo CD renders its templatePatch")
 					break
 				}
 				log.Debug().Str(baseApp.Kind.ShortName(), baseApp.Name).Msg("Skipping application because it has not changed")
@@ -70,6 +84,16 @@ func shouldAlwaysRender(baseApp, targetApp argoapplication.ArgoResource) bool {
 	return baseApp.GetRenderMode() == argoapplication.RenderAlways || targetApp.GetRenderMode() == argoapplication.RenderAlways
 }
 
+// A patch can define sources that are not visible until Argo CD expands the
+// ApplicationSet. The generated Applications are patched and deduplicated later.
+func hasTemplatePatch(app argoapplication.ArgoResource) bool {
+	if app.Kind != argoapplication.ApplicationSet || app.Yaml == nil {
+		return false
+	}
+	patch, _, _ := unstructured.NestedString(app.Yaml.Object, "spec", "templatePatch")
+	return strings.TrimSpace(patch) != ""
+}
+
 func filterDuplicates(apps *argoapplication.ArgoSelection, duplicates []*unstructured.Unstructured) *argoapplication.ArgoSelection {
 	log.Debug().Msgf("filtering %d Applications for duplicates", len(apps.SelectedApps))
 
@@ -87,6 +111,10 @@ func filterDuplicates(apps *argoapplication.ArgoSelection, duplicates []*unstruc
 	var selectedApps []argoapplication.ArgoResource
 	skippedApps := apps.SkippedApps
 	for _, app := range apps.SelectedApps {
+		if app.AppSetGenerated {
+			selectedApps = append(selectedApps, app)
+			continue
+		}
 		appStr, err := yaml.Marshal(app.Yaml)
 		if err != nil {
 			log.Debug().Err(err).Str("app", app.Name).Msg("failed to marshal app YAML, including in results")
