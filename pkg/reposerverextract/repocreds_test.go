@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -112,16 +111,14 @@ func TestGetRepo_ArgoDBAppliesRepoCredsTemplateAfterContextEnds(t *testing.T) {
 	const childChartURL = registryHost + "/mirror/charts/n8n"
 
 	clientset := fake.NewClientset(
-		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		&corev1.ConfigMap{
 			Name: "argocd-cm", Namespace: namespace,
 			Labels: map[string]string{"app.kubernetes.io/part-of": "argocd"},
-		}},
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "argocd-secret", Namespace: namespace}},
+		},
+		&corev1.Secret{Name: "argocd-secret", Namespace: namespace},
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "ecr-creds", Namespace: namespace,
-				Labels: map[string]string{common.LabelKeySecretType: common.LabelValueSecretTypeRepoCreds},
-			},
+			Name: "ecr-creds", Namespace: namespace,
+			Labels: map[string]string{common.LabelKeySecretType: common.LabelValueSecretTypeRepoCreds},
 			Data: map[string][]byte{
 				"url":       []byte(registryHost),
 				"type":      []byte("helm"),
