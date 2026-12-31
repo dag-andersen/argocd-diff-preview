@@ -1,0 +1,3 @@
+apiVersion: v2
+name: helm-mixed-value-files
+version: 0.1.0

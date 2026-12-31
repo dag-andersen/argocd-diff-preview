@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: helm-mixed-value-files
+data:
+  common: {{ required "missing common value from the ref" .Values.common | quote }}
+  message: {{ required "missing message from the repository-root value file" .Values.message | quote }}

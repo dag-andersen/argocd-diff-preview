@@ -635,7 +635,7 @@ func buildManifestRequestForSource(
 				Msg("Source is not in the local branch folder (other repo or revision) - using remote RPC")
 			return newManifestRequest(&primarySource), "", nil, nil
 		}
-		streamDir, cleanup, err := buildStreamDirForLocalSource(branchFolder, primarySource)
+		streamDir, cleanup, err := buildStreamDirForLocalSource(branchFolder, primarySource, app.Id)
 		if err != nil {
 			if isLocalSourceMissing(err) {
 				log.Warn().
@@ -758,6 +758,10 @@ func buildManifestRequestForSource(
 	if err := copyDir(srcContentDir, dstContentDir); err != nil {
 		cleanup()
 		return nil, "", nil, fmt.Errorf("failed to copy content source dir %q: %w", srcContentDir, err)
+	}
+	if err := stageOutOfChartHelmInputs(branchFolder, tempDir, primarySource); err != nil {
+		cleanup()
+		return nil, "", nil, err
 	}
 
 	// Copy only the ref files used by this content source into
@@ -1068,7 +1072,7 @@ func rewriteRefValueFiles(
 	return source, nil
 }
 
-func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.ApplicationSource) (streamDir string, cleanup func(), err error) {
+func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.ApplicationSource, appName string) (streamDir string, cleanup func(), err error) {
 	if source.Path == "" {
 		return branchFolder, nil, nil
 	}
@@ -1077,11 +1081,96 @@ func buildStreamDirForLocalSource(branchFolder string, source v1alpha1.Applicati
 	if _, err := os.Stat(sourceDir); err != nil {
 		return "", nil, fmt.Errorf("failed to inspect source dir %q: %w", sourceDir, err)
 	}
+	// The repo server applies these overrides before rendering. Do not narrow
+	// the stream based only on the unmerged application source.
+	if hasSourceOverrides(sourceDir, appName) {
+		return branchFolder, nil, nil
+	}
 	if isLocalHelmChart(sourceDir) && !isKustomizeSource(sourceDir) && !hasOutOfChartHelmInput(branchFolder, sourceDir, source) {
 		return sourceDir, nil, nil
 	}
 
 	return branchFolder, nil, nil
+}
+
+func hasSourceOverrides(sourceDir, appName string) bool {
+	_, err := os.Lstat(filepath.Join(sourceDir, ".argocd-source.yaml"))
+	if !errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if appName == "" {
+		return false
+	}
+	_, err = os.Lstat(filepath.Join(sourceDir, ".argocd-source-"+appName+".yaml"))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// stageOutOfChartHelmInputs keeps explicitly named checkout files reachable
+// when a local chart is staged alongside refs. The chart itself was already
+// copied, and ref paths are handled separately by stageRefSources.
+func stageOutOfChartHelmInputs(branchFolder, streamDir string, source v1alpha1.ApplicationSource) error {
+	var checkout *os.Root
+	for _, inputPath := range helmInputPaths(source) {
+		if inputPath == "" || strings.HasPrefix(inputPath, "$") {
+			continue
+		}
+		if u, err := url.Parse(inputPath); err == nil && u.Scheme != "" {
+			continue
+		}
+		rel := filepath.Join(source.Path, inputPath)
+		if filepath.IsAbs(inputPath) {
+			rel = filepath.Clean(strings.TrimLeft(inputPath, string(os.PathSeparator)))
+		}
+		// Out-of-repository paths and missing files remain for the renderer to
+		// reject or ignore. Do not copy from outside the checkout.
+		if !filepath.IsLocal(rel) || rel == ".git" || strings.HasPrefix(rel, ".git"+string(os.PathSeparator)) {
+			continue
+		}
+		chartRelative, err := filepath.Rel(filepath.Clean(source.Path), rel)
+		if err != nil {
+			return err
+		}
+		if filepath.IsLocal(chartRelative) {
+			continue
+		}
+		if checkout == nil {
+			checkout, err = os.OpenRoot(branchFolder)
+			if err != nil {
+				return fmt.Errorf("failed to open Helm source checkout: %w", err)
+			}
+			defer func() {
+				if err := checkout.Close(); err != nil {
+					log.Warn().Err(err).Msg("Failed to close Helm source checkout")
+				}
+			}()
+		}
+		info, err := checkout.Stat(rel)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("failed to inspect Helm input %q: %w", inputPath, err)
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := copyRefFile(checkout, rel, filepath.Join(streamDir, rel)); err != nil {
+			return fmt.Errorf("failed to stage Helm input %q: %w", inputPath, err)
+		}
+	}
+	return nil
+}
+
+func helmInputPaths(source v1alpha1.ApplicationSource) []string {
+	if source.Helm == nil {
+		return nil
+	}
+	paths := make([]string, 0, len(source.Helm.ValueFiles)+len(source.Helm.FileParameters))
+	paths = append(paths, source.Helm.ValueFiles...)
+	for _, param := range source.Helm.FileParameters {
+		paths = append(paths, param.Path)
+	}
+	return paths
 }
 
 // hasOutOfChartHelmInput reports whether a Helm value file or file parameter
@@ -1109,12 +1198,7 @@ func hasOutOfChartHelmInput(branchFolder, sourceDir string, source v1alpha1.Appl
 	}
 	chartRoot := absSourceDir + string(os.PathSeparator)
 
-	paths := make([]string, 0, len(source.Helm.ValueFiles)+len(source.Helm.FileParameters))
-	paths = append(paths, source.Helm.ValueFiles...)
-	for _, param := range source.Helm.FileParameters {
-		paths = append(paths, param.Path)
-	}
-	for _, inputPath := range paths {
+	for _, inputPath := range helmInputPaths(source) {
 		if inputPath == "" {
 			continue
 		}
