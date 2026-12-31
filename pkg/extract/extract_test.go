@@ -140,7 +140,7 @@ func TestNormalizeNamespaces(t *testing.T) {
 				{Group: "rbac.authorization.k8s.io", Kind: "ClusterRole"}: true,
 			},
 			appName: "test-app",
-			// Note: DeduplicateTargetObjects may reorder manifests, so we check by name->namespace map
+			// Note: NormalizeTargetObjects may reorder manifests, so we check by name->namespace map
 			expectedNamespacesByName: map[string]string{
 				"cm-without-ns":   "target-ns", // gets destination namespace added
 				"secret-with-ns":  "other-ns",  // preserves existing namespace

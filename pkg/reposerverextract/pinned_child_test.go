@@ -132,6 +132,12 @@ func runFixtureGit(t *testing.T, dir string, args ...string) string {
 
 func startFixtureRepoServer(t *testing.T) *reposerver.Client {
 	t.Helper()
+	// Argo CD's repo-server runs git-verify-wrapper.sh after every Git checkout
+	// and fails the request if it is missing. The Argo CD image ships the real
+	// script; an unsigned test commit only needs a stub that reports no signature.
+	wrapperDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(wrapperDir, "git-verify-wrapper.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const ttl = time.Minute
 	cache := repocache.NewCache(cacheutil.NewCache(cacheutil.NewInMemoryCache(ttl)), ttl, ttl, time.Second)
 	cacheDir := t.TempDir()
