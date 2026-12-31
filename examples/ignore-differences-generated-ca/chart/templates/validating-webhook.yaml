@@ -1,0 +1,28 @@
+{{- $ca := genCA "example-webhook-ca" 365 }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: example-generated-ca-validations
+webhooks:
+{{- range list "pods" "services" }}
+  - name: {{ . }}.example.com
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    clientConfig:
+      caBundle: {{ $ca.Cert | b64enc }}
+      service:
+        name: example-webhook
+        namespace: {{ $.Release.Namespace }}
+        path: /validate-{{ . }}
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - {{ . }}
+{{- end }}
