@@ -1,0 +1,21 @@
+# The chart sets a random pod annotation on every render, so two renders of
+# the same commit always differ. ignoreDifferences must hide that field.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ignore-differences-random-annotation
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    name: in-cluster
+    namespace: default
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jqPathExpressions:
+        - .spec.template.metadata.annotations.rollme
+  source:
+    repoURL: https://github.com/dag-andersen/argocd-diff-preview
+    targetRevision: HEAD
+    path: examples/ignore-differences-random-annotation/chart

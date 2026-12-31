@@ -1,4 +1,0 @@
-apiVersion: v2
-name: generated-ca-webhook
-description: Webhook configuration with a CA generated on every render
-version: 0.1.0

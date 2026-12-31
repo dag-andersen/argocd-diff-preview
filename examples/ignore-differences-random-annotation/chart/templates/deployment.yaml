@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: random-annotation-example
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: random-annotation-example
+  template:
+    metadata:
+      labels:
+        app: random-annotation-example
+      annotations:
+        # Helm's documented pattern for rolling pods on every upgrade.
+        rollme: {{ randAlphaNum 5 | quote }}
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27
