@@ -113,6 +113,25 @@ var testCases = []TestCase{
 		RenderMethod:           "repo-server-api",
 		AutoDetectFilesChanged: "false",
 	},
+	// Argo CD renders Kustomize from the full repository, even when
+	// manifest-generate-paths omits a dependency. The base and component live
+	// outside the paths in the annotation and must still be rendered.
+	{
+		Name:                       "kustomize-external-base/target",
+		BaseBranch:                 "integration-test/kustomize-external-base/base",
+		TargetBranch:               "integration-test/kustomize-external-base/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
+	{
+		Name:                       "kustomize-component/target",
+		BaseBranch:                 "integration-test/kustomize-component/base",
+		TargetBranch:               "integration-test/kustomize-component/target",
+		UseLocalFixtures:           true,
+		RenderMethod:               "repo-server-api",
+		WatchIfNoWatchPatternFound: "false",
+	},
 	// Repo-server mode streams the fixture files directly, so this case can
 	// reproduce the manifest-only change without publishing data branches.
 	{

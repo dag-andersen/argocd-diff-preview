@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kustomize-component
+  annotations:
+    argocd-diff-preview/watch-pattern: '^(apps/comp|components)/.*'
+    argocd.argoproj.io/manifest-generate-paths: .
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  source:
+    repoURL: https://github.com/dag-andersen/argocd-diff-preview.git
+    targetRevision: HEAD
+    path: apps/comp
+    kustomize:
+      components:
+        - ../../components/monitoring
+      ignoreMissingComponents: true
