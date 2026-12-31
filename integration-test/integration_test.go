@@ -449,6 +449,19 @@ var testCases = []TestCase{
 		FileRegex:                  "examples/kind-level-capabilities/.*",
 		WatchIfNoWatchPatternFound: "false",
 	},
+	// Argo CD renders Kustomize from the full repository, even when
+	// manifest-generate-paths omits a dependency. One app includes a base and
+	// the other a component (with ignoreMissingComponents) from outside the
+	// annotated paths. The target changes both.
+	// RenderMethod is intentionally unset: every render method must produce
+	// this same output, so running the suite with -render-method catches drift.
+	{
+		Name:                       "branch-23/target",
+		TargetBranch:               "integration-test/branch-23/target",
+		BaseBranch:                 "integration-test/branch-23/base",
+		FileRegex:                  "examples/kustomize-external-deps/.*",
+		WatchIfNoWatchPatternFound: "false",
+	},
 	// This test verifies that disabling cluster roles without using the API fails.
 	// When createClusterRoles: false is set but --render-method=cli is used,
 	// the tool should fail because it can't access cluster resources via CLI.
