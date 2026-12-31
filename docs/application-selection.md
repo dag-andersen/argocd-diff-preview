@@ -340,7 +340,7 @@ Label selectors provide a flexible way to filter applications using Kubernetes l
 
 Use the `--selector` flag with label matching expressions. The tool supports standard Kubernetes label selector operators:
 - `=` or `==` for equality
-- `!=` for inequality
+- `!=` for inequality (like in Kubernetes, this also selects applications that do not have the label)
 
 **Example: Filter by team**
 
