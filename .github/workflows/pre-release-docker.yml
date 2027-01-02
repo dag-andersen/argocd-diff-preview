@@ -45,6 +45,7 @@ jobs:
           build-args: |
             VERSION=${{ env.VERSION }}
             COMMIT=${{ env.SHA }}
+            REVISION=${{ github.sha }}
             BUILD_DATE=${{ env.BUILD_DATE }}
           tags: dagandersen/argocd-diff-preview:${{ env.VERSION }}-${{ env.SHA }}-${{ matrix.platform }}
           cache-from: type=gha
@@ -75,7 +76,11 @@ jobs:
           echo "SHA=${SHA}" >> $GITHUB_ENV
       - name: create manifest
         run: |
-          docker buildx imagetools create -t \
-            dagandersen/argocd-diff-preview:${{ env.VERSION }}-${{ env.SHA }} \
+          # Index annotations let tools like Renovate find the source repo without inspecting the per-arch images
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=https://github.com/dag-andersen/argocd-diff-preview" \
+            --annotation "index:org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --annotation "index:org.opencontainers.image.version=${{ env.VERSION }}" \
+            -t dagandersen/argocd-diff-preview:${{ env.VERSION }}-${{ env.SHA }} \
             dagandersen/argocd-diff-preview:${{ env.VERSION }}-${{ env.SHA }}-amd64 \
             dagandersen/argocd-diff-preview:${{ env.VERSION }}-${{ env.SHA }}-arm64
