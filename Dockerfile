@@ -36,6 +36,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 
 FROM gcr.io/distroless/static-debian12 AS final
 
+# OCI labels - lets tools like Renovate link the image to the source repository and changelog
+LABEL org.opencontainers.image.source="https://github.com/dag-andersen/argocd-diff-preview" \
+      org.opencontainers.image.url="https://github.com/dag-andersen/argocd-diff-preview" \
+      org.opencontainers.image.documentation="https://dag-andersen.github.io/argocd-diff-preview/" \
+      org.opencontainers.image.title="argocd-diff-preview" \
+      org.opencontainers.image.description="Render and diff Argo CD applications between branches" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
 # Copy necessary binaries from the build stage
 COPY --from=build /argocd-diff-preview/kind /usr/local/bin/kind
 COPY --from=build /argocd-diff-preview/argocd-diff-preview .
@@ -47,6 +55,15 @@ COPY --from=docker:dind /usr/local/bin/docker /usr/local/bin/
 COPY ./argocd-config/*.yaml ./argocd-config/
 
 ENV IN_CONTAINER="true"
+
+# Build-specific labels (declared late to maximize cache hits)
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG REVISION=${COMMIT}
+ARG BUILD_DATE=unknown
+LABEL org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
 
 # set the startup command to run your binary
 ENTRYPOINT ["./argocd-diff-preview"]

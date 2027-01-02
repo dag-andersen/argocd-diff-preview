@@ -45,6 +45,7 @@ jobs:
           build-args: |
             VERSION=${{ env.VERSION }}
             COMMIT=${{ env.SHA }}
+            REVISION=${{ github.sha }}
             BUILD_DATE=${{ env.BUILD_DATE }}
           tags: dagandersen/argocd-diff-preview:${{ env.VERSION }}-${{ matrix.platform }}
           cache-from: type=gha
