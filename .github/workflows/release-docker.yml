@@ -70,11 +70,17 @@ jobs:
         run: echo "VERSION=${GITHUB_REF#refs/*/}" >> $GITHUB_ENV
       - name: create manifest
         run: |
-          docker buildx imagetools create -t \
+          # Index annotations let tools like Renovate find the source repo without inspecting the per-arch images
+          ANNOTATIONS=(
+            --annotation "index:org.opencontainers.image.source=https://github.com/dag-andersen/argocd-diff-preview"
+            --annotation "index:org.opencontainers.image.revision=${GITHUB_SHA}"
+            --annotation "index:org.opencontainers.image.version=${VERSION}"
+          )
+          docker buildx imagetools create "${ANNOTATIONS[@]}" -t \
             dagandersen/argocd-diff-preview:${VERSION} \
             dagandersen/argocd-diff-preview:${VERSION}-amd64 \
             dagandersen/argocd-diff-preview:${VERSION}-arm64
-          docker buildx imagetools create -t \
+          docker buildx imagetools create "${ANNOTATIONS[@]}" -t \
             dagandersen/argocd-diff-preview:latest \
             dagandersen/argocd-diff-preview:${VERSION}-amd64 \
             dagandersen/argocd-diff-preview:${VERSION}-arm64
